@@ -116,7 +116,7 @@ private struct GameScreen: View {
         .foregroundStyle(Color.ivory)
         .preferredColorScheme(.dark)
         .statusBarHidden()
-        .onChange(of: scenePhase) { game.handle($0) }
+        .onChange(of: scenePhase) { _, next in game.handle(next) }
         .sheet(isPresented: $showSettings) { PlaytestSettings(game: game) }
     }
 
@@ -148,9 +148,10 @@ private struct GameScreen: View {
     }
 
     private func menuPanel<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        GeometryReader { geometry in
+        let menuContent = content()
+        return GeometryReader { geometry in
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) { content() }
+                VStack(alignment: .leading, spacing: 12) { menuContent }
                     .frame(maxWidth: 570, alignment: .leading)
                     .padding(.horizontal, 24).padding(.vertical, 16)
                     .frame(maxWidth: .infinity, minHeight: geometry.size.height, alignment: .leading)
