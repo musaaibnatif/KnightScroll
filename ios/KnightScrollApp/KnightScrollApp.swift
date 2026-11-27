@@ -163,7 +163,7 @@ private struct GameScreen: View {
 
 private struct TitleBackdrop: View {
     private static let layers: [UIImage] = ["sky", "parallax_far", "parallax_mid", "parallax_near"].compactMap {
-        guard let url = Bundle.main.url(forResource: $0, withExtension: "png", subdirectory: "Resources") else {
+        guard let url = Bundle.main.url(forResource: $0, withExtension: "png", subdirectory: "GameAssets") else {
             return nil
         }
         return UIImage(contentsOfFile: url.path)

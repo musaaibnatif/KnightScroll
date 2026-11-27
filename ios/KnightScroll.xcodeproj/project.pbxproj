@@ -32,7 +32,7 @@
 			isa = PBXFileReference;
 			lastKnownFileType = folder;
 			sourceTree = "<group>";
-			path = Resources;
+			path = GameAssets;
 		};
 		5B04B2273026590A440D27C9 = {
 			isa = PBXFileReference;

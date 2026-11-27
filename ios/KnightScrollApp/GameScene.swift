@@ -265,7 +265,7 @@ private final class GameArt {
     private var textures: [String: SKTexture] = [:]
 
     init() {
-        let directory = Bundle.main.resourceURL?.appendingPathComponent("Resources", isDirectory: true)
+        let directory = Bundle.main.resourceURL?.appendingPathComponent("GameAssets", isDirectory: true)
         guard let directory, let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return }
         for file in files where file.pathExtension == "png" {
             guard let image = UIImage(contentsOfFile: file.path) else { continue }

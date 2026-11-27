@@ -13,7 +13,7 @@ KnightScroll is a landscape, player-paced endless swordfighter. Move with your l
 ## Code layout
 
 - `Sources/KnightScrollCore` owns the fixed 60 Hz simulation, seeded terrain, combat, and local playtest aggregate data.
-- `KnightScrollApp` owns the SpriteKit renderer, SwiftUI menus and HUD, multitouch input, and app lifecycle. The knight and skeleton sprites come from the original `img/Player` and `img/Skeleton` frames. The iOS PNGs in `Resources` use a uniform transparent canvas and a feet anchor at `(0.50, 10/96)` in SpriteKit coordinates.
+- `KnightScrollApp` owns the SpriteKit renderer, SwiftUI menus and HUD, multitouch input, and app lifecycle. The knight and skeleton sprites come from the original `img/Player` and `img/Skeleton` frames. The iOS PNGs in `GameAssets` use a uniform transparent canvas and a feet anchor at `(0.50, 10/96)` in SpriteKit coordinates.
 - `Tests/KnightScrollCoreTests` tests deterministic combat, generated terrain, rate-independent timing, and playtest enrollment, replay, and return semantics.
 
 The opening is hand-authored. Subsequent sections choose among road, battlement, and gap layouts, with a boss every fifth section. The seed controls terrain choices and combat rolls. Retrying repeats the route and the combat random sequence. Identical gameplay outcomes require identical inputs. The camera and art are independent of hitboxes. The repaired desktop reference jumps 73 units high over 29 ticks at 60 Hz. Its sword hitbox is 157 units wide and centered 90 units forward. All four knight attack frames play at a nominal 100 ms per frame. The iOS jump reaches about 124 units to clear the battlements. Its sword uses a 70-point forward reach, with explicit windup and recovery. Encounters start as the knight advances.

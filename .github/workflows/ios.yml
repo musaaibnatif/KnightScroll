@@ -43,7 +43,7 @@ jobs:
             -derivedDataPath DerivedData
           app=DerivedData/Build/Products/Debug-iphonesimulator/KnightScroll.app
           test "$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")" = com.knightscroll.game
-          test -f "$app/Resources/knight_idle_0.png"
+          test -f "$app/GameAssets/knight_idle_0.png"
       - name: Run iOS smoke tests
         run: |
           xcodebuild test-without-building -project ios/KnightScroll.xcodeproj -scheme KnightScroll \
