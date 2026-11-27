@@ -1,7 +1,6 @@
 import pygame
 import random
-import os
-from threading import Thread
+from pathlib import Path
 
 
 SCREEN_WIDTH = 1000
@@ -44,20 +43,29 @@ class Entity():
 		if random.randint(1, 25) == 10 and self.char_type == "Skeleton":
 			self.lucky_skel = True
 
-		#load all images 
-		animation_types = ['idle', 'run', 'jump', 'attack', 'death', 'hit', 'react']
+		# Keep the numeric action slots used by update_action. Player react and
+		# skeleton jump have no artwork and are unused by their actors.
+		animation_types = ('idle', 'run', 'jump', 'attack', 'death', 'hit', 'react')
+		unavailable = {'Player': 'react', 'Skeleton': 'jump'}
+		asset_root = Path(__file__).resolve().parent / 'img' / self.char_type
 		for animation in animation_types:
-			#reset temporary list of images
-			temp_list = []
-			#count number of files in the folder
-			self.num_of_frames = len(os.listdir(f"img/{self.char_type}/{animation}"))-2
-			for i in range(self.num_of_frames):
-				orig_img = pygame.image.load(f"img/{self.char_type}/{animation}/{i}.png").convert_alpha()
-				crop_rect = orig_img.get_bounding_rect()
-				crop_img = orig_img.subsurface(crop_rect).copy()
-				img = pygame.transform.scale(crop_img,(crop_img.get_width()*scale, crop_img.get_height()*scale))
-				temp_list.append(img)
-			self.animation_list.append(temp_list)
+			if animation == unavailable.get(self.char_type):
+				self.animation_list.append([])
+				continue
+
+			frame_paths = sorted(
+				(path for path in (asset_root / animation).glob('*.png') if path.stem.isdecimal()),
+				key=lambda path: int(path.stem),
+			)
+			if not frame_paths:
+				raise FileNotFoundError(asset_root / animation)
+			frames = []
+			for path in frame_paths:
+				image = pygame.image.load(path).convert_alpha()
+				cropped = image.subsurface(image.get_bounding_rect())
+				dimensions = (cropped.get_width() * scale, cropped.get_height() * scale)
+				frames.append(pygame.transform.scale(cropped, dimensions))
+			self.animation_list.append(frames)
 
 		self.image = self.animation_list[self.action][self.frame_index]
 		self.rect = self.image.get_rect()

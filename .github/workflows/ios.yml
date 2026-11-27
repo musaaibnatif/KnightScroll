@@ -1,0 +1,51 @@
+name: KnightScroll iOS
+
+on:
+  push:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+  pull_request:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test game rules
+        run: swift test --package-path ios
+      - name: Select an available iPhone simulator
+        id: simulator
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          runtimes = json.load(sys.stdin)["devices"]
+          for runtime, devices in sorted(runtimes.items(), reverse=True):
+              if "iOS" in runtime:
+                  for device in devices:
+                      if device["name"].startswith("iPhone"):
+                          print(device["udid"])
+                          sys.exit(0)
+          sys.exit("No iPhone simulator available")')
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - name: Run iOS smoke tests
+        run: |
+          xcodebuild test -project ios/KnightScroll.xcodeproj -scheme KnightScroll \
+            -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}' \
+            -parallel-testing-enabled NO -resultBundlePath KnightScrollTests.xcresult \
+            CODE_SIGNING_ALLOWED=NO
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: KnightScrollTests
+          path: KnightScrollTests.xcresult
+          if-no-files-found: ignore
