@@ -36,9 +36,15 @@ final class KnightScrollUITests: XCTestCase {
         app.buttons["start-run"].tap()
         let right = app.buttons["control-right"]
         XCTAssertTrue(right.waitForExistence(timeout: 5))
-        right.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 14)
+        let distance = app.descendants(matching: .any)["hud-distance"].firstMatch
+        let initialDistance = distance.value as? String
+        right.press(forDuration: 2)
+        XCTAssertNotEqual(distance.value as? String, initialDistance, "Holding Right should move the knight")
         let retry = app.buttons["Retry same route"]
-        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        for _ in 0..<3 where !retry.exists {
+            right.press(forDuration: 8)
+        }
+        XCTAssertTrue(retry.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(app.buttons["New route"].exists)
         retry.tap()
         XCTAssertTrue(app.buttons["pause"].waitForExistence(timeout: 5))

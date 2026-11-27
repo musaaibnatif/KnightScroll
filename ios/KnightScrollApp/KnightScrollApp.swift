@@ -40,8 +40,9 @@ private struct GameScreen: View {
     var body: some View {
         ZStack {
             Color.iron.ignoresSafeArea()
-            SpriteView(scene: game.scene, isPaused: game.phase != .playing, preferredFramesPerSecond: 60)
+            GameCanvas(scene: game.scene)
                 .ignoresSafeArea()
+                .allowsHitTesting(false)
                 .accessibilityHidden(true)
             switch game.phase {
             case .title:
@@ -144,7 +145,10 @@ private struct GameScreen: View {
             .font(.subheadline.bold().monospacedDigit())
             .padding(.horizontal, 10).frame(minHeight: 34)
             .background(.black.opacity(0.75), in: Capsule())
-            .accessibilityLabel("\(name), \(value)")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(name)
+            .accessibilityValue(value)
+            .accessibilityIdentifier("hud-" + name.lowercased())
     }
 
     private func menuPanel<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -159,6 +163,22 @@ private struct GameScreen: View {
             .scrollIndicators(.hidden)
         }
     }
+}
+
+@MainActor
+private struct GameCanvas: UIViewRepresentable {
+    let scene: GameScene
+
+    func makeUIView(context: Context) -> SKView {
+        let view = SKView()
+        view.backgroundColor = UIColor(Color.iron)
+        view.preferredFramesPerSecond = 60
+        view.isUserInteractionEnabled = false
+        view.presentScene(scene)
+        return view
+    }
+
+    func updateUIView(_ view: SKView, context: Context) {}
 }
 
 private struct TitleBackdrop: View {

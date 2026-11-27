@@ -44,9 +44,10 @@ private enum Key: CaseIterable {
     }
 }
 
-private final class KeyFace: UIView {
+private final class KeyFace: UIControl {
     let key: Key
     var activate: (() -> Void)?
+    weak var pad: CombatPad?
     private let symbol: UIImageView
     private let name = UILabel()
 
@@ -55,7 +56,6 @@ private final class KeyFace: UIView {
         let config = UIImage.SymbolConfiguration(pointSize: 19, weight: .bold)
         symbol = UIImageView(image: UIImage(systemName: key.symbol, withConfiguration: config))
         super.init(frame: .zero)
-        isUserInteractionEnabled = false   // The parent tracks touches across button boundaries.
         isAccessibilityElement = true
         accessibilityLabel = key.label
         accessibilityTraits = [.button]
@@ -91,6 +91,22 @@ private final class KeyFace: UIView {
         name.frame = CGRect(x: 0, y: symbol.frame.maxY + 1, width: bounds.width, height: 16)
     }
 
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        pad?.touchesBegan(touches, with: event)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        pad?.touchesMoved(touches, with: event)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        pad?.touchesEnded(touches, with: event)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        pad?.touchesCancelled(touches, with: event)
+    }
+
     override func accessibilityActivate() -> Bool { activate?(); return true }
 }
 
@@ -110,6 +126,7 @@ final class CombatPad: UIView {
         isAccessibilityElement = false
         for key in Key.allCases {
             let face = KeyFace(key)
+            face.pad = self
             face.activate = { [weak self] in self?.accessibilityPress(key) }
             faces[key] = face
             addSubview(face)
