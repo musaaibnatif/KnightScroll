@@ -4,13 +4,15 @@ import UIKit
 struct CombatControls: UIViewRepresentable {
     let move: (Int) -> Void
     let jump: () -> Void
-    let attack: () -> Void
+    let strike: (Bool) -> Void
+    let cooldownReady: Bool
 
     func makeUIView(context: Context) -> CombatPad { CombatPad() }
     func updateUIView(_ pad: CombatPad, context: Context) {
         pad.move = move
         pad.jump = jump
-        pad.attack = attack
+        pad.strike = strike
+        pad.cooldownReady = cooldownReady
     }
     static func dismantleUIView(_ pad: CombatPad, coordinator: ()) { pad.releaseAll() }
 }
@@ -60,6 +62,7 @@ private final class KeyFace: UIControl {
         accessibilityLabel = key.label
         accessibilityTraits = [.button]
         accessibilityIdentifier = "control-" + key.label.lowercased()
+        if key == .strike { accessibilityHint = "Activate to hold Strike. Activate again to release." }
         if key.direction != 0 { accessibilityHint = "Activate to start or stop moving." }
         layer.cornerRadius = 12
         layer.borderWidth = 1
@@ -73,6 +76,14 @@ private final class KeyFace: UIControl {
     }
 
     required init?(coder: NSCoder) { fatalError("Use init(_:)") }
+
+    func showReady(_ ready: Bool) {
+        guard key == .strike else { return }
+        accessibilityValue = ready ? "Ready" : "Recovering"
+        let sprite = ready ? key.symbol : "hourglass"
+        let config = UIImage.SymbolConfiguration(pointSize: 19, weight: .bold)
+        symbol.image = UIImage(systemName: sprite, withConfiguration: config)
+    }
 
     func light(_ on: Bool) {
         let brass = UIColor(red: 0.96, green: 0.77, blue: 0.49, alpha: 1)
@@ -113,11 +124,18 @@ private final class KeyFace: UIControl {
 final class CombatPad: UIView {
     var move: (Int) -> Void = { _ in }
     var jump: () -> Void = {}
-    var attack: () -> Void = {}
+    var strike: (Bool) -> Void = { _ in }
+    var cooldownReady = true {
+        didSet {
+            if cooldownReady != oldValue { faces[.strike]?.showReady(cooldownReady) }
+        }
+    }
     private var faces: [Key: KeyFace] = [:]
     // Keep the most recently engaged direction last so a second thumb can override the first.
     private var held: [(touch: UITouch, key: Key)] = []
     private var accessibleDirection: Key?
+    private var accessibleStrike = false
+    private var currentStrike = false
     private var currentDirection = 0
 
     override init(frame: CGRect) {
@@ -127,6 +145,7 @@ final class CombatPad: UIView {
         for key in Key.allCases {
             let face = KeyFace(key)
             face.pad = self
+            face.showReady(cooldownReady)
             face.activate = { [weak self] in self?.accessibilityPress(key) }
             faces[key] = face
             addSubview(face)
@@ -162,7 +181,6 @@ final class CombatPad: UIView {
             guard let key = key(at: touch) else { continue }
             held.append((touch, key))
             if key == .jump { jump() }
-            if key == .strike { attack() }
         }
         refresh()
     }
@@ -185,6 +203,7 @@ final class CombatPad: UIView {
     func releaseAll() {
         held.removeAll()
         accessibleDirection = nil
+        accessibleStrike = false
         refresh()
     }
 
@@ -197,7 +216,7 @@ final class CombatPad: UIView {
         switch key {
         case .left, .right: accessibleDirection = accessibleDirection == key ? nil : key
         case .jump: jump()
-        case .strike: attack()
+        case .strike: accessibleStrike.toggle()
         }
         refresh()
     }
@@ -208,8 +227,13 @@ final class CombatPad: UIView {
             currentDirection = direction
             move(direction)
         }
+        let isStriking = held.contains { $0.key == .strike } || accessibleStrike
+        if currentStrike != isStriking {
+            currentStrike = isStriking
+            strike(isStriking)
+        }
         for (key, face) in faces {
-            face.light(held.contains { $0.key == key } || accessibleDirection == key)
+            face.light(held.contains { $0.key == key } || accessibleDirection == key || (key == .strike && accessibleStrike))
         }
     }
 }

@@ -43,13 +43,27 @@ jobs:
             -derivedDataPath DerivedData
           app=DerivedData/Build/Products/Debug-iphonesimulator/KnightScroll.app
           test "$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")" = com.knightscroll.game
-          test -f "$app/GameAssets/knight_idle_0.png"
+          for asset in ActorFrames.json knight_idle_0.png skeleton_attack_7.png chest_open.png pickup_shield.png; do
+            test -s "$app/GameAssets/$asset"
+          done
+          ditto -c -k --keepParent "$app" KnightScroll-Simulator.zip
       - name: Run iOS smoke tests
         run: |
           xcodebuild test-without-building -project ios/KnightScroll.xcodeproj -scheme KnightScroll \
             -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}' \
             -derivedDataPath DerivedData -parallel-testing-enabled NO \
             -resultBundlePath KnightScrollTests.xcresult
+      - name: Build the Release app for iOS devices
+        run: |
+          xcodebuild -quiet build -project ios/KnightScroll.xcodeproj -scheme KnightScroll \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO
+      - name: Upload simulator build
+        uses: actions/upload-artifact@v4
+        with:
+          name: KnightScroll-Simulator
+          path: KnightScroll-Simulator.zip
+          compression-level: 0
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v4

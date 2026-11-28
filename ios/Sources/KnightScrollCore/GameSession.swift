@@ -3,287 +3,417 @@ public struct GameInput: Equatable, Sendable {
     public var jump: Bool
     public var attack: Bool
 
-    /// Movement is held. Jump and attack are edges delivered once at the next simulation tick.
+    /// Movement and strike are held. A jump press is delivered once.
     public init(move: Double = 0, jump: Bool = false, attack: Bool = false) {
-        self.move = move.isFinite ? min(1, max(-1, move)) : 0
+        self.move = move
         self.jump = jump
         self.attack = attack
     }
 }
 
-public enum EndReason: String, Codable, Sendable {
-    case defeated, fell
-}
+public enum EndReason: String, Codable, Sendable { case defeated }
 
 public enum FighterAction: String, Sendable {
-    case idle, run, jump, windup, strike, recover, hit, dead
+    case idle, run, jump, react, windup, strike, recover, hit, dead
+}
 
-    fileprivate var blocksMovement: Bool {
-        switch self {
-        case .windup, .strike, .recover, .hit, .dead: return true
-        case .idle, .run, .jump: return false
-        }
+public enum GameEvent: Equatable, Sendable {
+    case duelStarted, duelKilled, duelBypassed
+    case hit(targetID: Int, x: Double, y: Double, damage: Int, critical: Bool)
+    case killed(id: Int, x: Double, y: Double, valor: Int)
+    case pickup(kind: PickupKind, x: Double)
+    case healed(amount: Int, x: Double)
+    case chestOpened(id: Int, x: Double)
+    case cleave, speedPass
+}
+
+public struct MarchChest: Equatable, Sendable {
+    public let id: Int
+    public let x: Double
+    let guardID: Int?
+    public internal(set) var isLocked: Bool
+    public internal(set) var isOpen = false
+
+    init(_ spawn: ChestSpawn) {
+        id = spawn.id
+        x = spawn.x
+        guardID = spawn.guardID
+        isLocked = spawn.guardID != nil
     }
 }
 
 public struct Fighter: Equatable, Sendable {
     public let id: Int
-    public let isBoss: Bool
+    public let isElite: Bool
+    public let tier: Int
     public let maxHealth: Int
-    public fileprivate(set) var health: Int
-    public fileprivate(set) var x: Double
-    public fileprivate(set) var y: Double
-    public fileprivate(set) var facing: Int
-    public fileprivate(set) var grounded = true
-    public fileprivate(set) var action = FighterAction.idle
+    public internal(set) var health: Int
+    public internal(set) var x: Double
+    public internal(set) var y = 0.0
+    public internal(set) var facing: Int
+    public internal(set) var grounded = true
+    public internal(set) var action = FighterAction.idle
     public fileprivate(set) var actionTicks = 0
-
-    fileprivate let spawnX: Double
-    fileprivate var velocityY = 0.0
-    fileprivate var immuneTicks = 0
-    fileprivate var chasing = false
-
-    fileprivate init(id: Int, x: Double, y: Double, facing: Int, health: Int, isBoss: Bool) {
-        self.id = id
-        self.x = x
-        self.y = y
-        self.spawnX = x
-        self.facing = facing
-        self.maxHealth = health
-        self.health = health
-        self.isBoss = isBoss
-    }
-
-    fileprivate mutating func enter(_ next: FighterAction) {
-        if action != next {
-            action = next
-            actionTicks = 0
+    public fileprivate(set) var cooldownTicks = 0
+    public var cooldownMax: Int { id == -1 ? 25 : (isElite ? 30 : 40) }
+    public var visualScale: Double { isElite ? 3.2 : 2.3 }
+    public var visualPose: ActorPose {
+        switch action {
+        case .idle: .idle
+        case .run: .run
+        case .jump: .jump
+        case .windup, .strike, .recover: .attack
+        case .hit: .hit
+        case .dead: .death
+        case .react: .react
         }
     }
 
-    fileprivate mutating func takeDamage(_ damage: Int) {
-        guard health > 0, immuneTicks == 0 else { return }
-        health = max(0, health - damage)
-        enter(health == 0 ? .dead : .hit)
-        immuneTicks = 14
+    public var visualFrame: Int {
+        let frame = animationTicks * 5 / 27  // 90 ms per reference sprite at 60 Hz.
+        switch visualPose {
+        case .idle: return frame % (id == -1 ? 10 : 11)
+        case .run: return frame % (id == -1 ? 10 : 13)
+        case .jump: return min(frame, 2)
+        case .attack: return min(frame, id == -1 ? 3 : 17)
+        case .death: return min(frame, id == -1 ? 9 : 14)
+        case .hit: return min(frame, id == -1 ? 2 : 7)
+        case .react: return min(frame, 3)
+        }
+    }
+
+    public var placement: ActorPlacement {
+        ActorPlacement(actor: id == -1 ? .knight : .skeleton, pose: visualPose,
+                       index: visualFrame, x: x, y: y, facing: facing, scale: visualScale)
+    }
+
+    let spawnX: Double
+    var velocityY = 0.0
+    var animationTicks = 0
+    var invulnerability = 0
+    var stunImmunity = 0
+    var noticed = false
+    var passedWithSpeed = false
+    var swingTargets: Set<Int> = []
+
+    init(id: Int, x: Double, isElite: Bool = false, tier: Int = 0) {
+        self.id = id
+        self.x = x
+        self.spawnX = x
+        self.isElite = isElite
+        self.tier = tier
+        facing = id == -1 ? 1 : -1
+        maxHealth = id == -1 ? 100 : Int(Double(isElite ? 70 : 40) * (1 + 0.2 * Double(tier)))
+        health = maxHealth
+    }
+
+    var canMove: Bool { action == .idle || action == .run || action == .jump }
+
+    mutating func enter(_ next: FighterAction) {
+        guard action != next else { return }
+        let wasAttack = visualPose == .attack
+        action = next
+        actionTicks = 0
+        if !wasAttack || visualPose != .attack { animationTicks = 0 }
+        if next == .windup { swingTargets.removeAll(keepingCapacity: true) }
+    }
+
+    mutating func advance() {
+        actionTicks += 1
+        animationTicks += 1
+        cooldownTicks = max(0, cooldownTicks - 1)
+        invulnerability = max(0, invulnerability - 1)
+        stunImmunity = max(0, stunImmunity - 1)
+        let frame = animationTicks * 5 / 27
+        switch visualPose {
+        case .attack:
+            let start = id == -1 ? 1 : 7
+            if frame >= (id == -1 ? 4 : 18) {
+                cooldownTicks = cooldownMax
+                enter(.idle)
+            } else if frame >= start + 2 {
+                enter(.recover)
+            } else if frame >= start {
+                enter(.strike)
+            }
+        case .hit where frame >= (id == -1 ? 3 : 8), .react where frame >= 4:
+            enter(.idle)
+        default: break
+        }
     }
 }
 
-/// A fixed-step simulation. Positions are world points measured from each fighter's feet.
+/// World positions are measured at the fighter's feet. A tick is exactly 1/60 second.
 public struct GameSession {
     public static let tickDuration = 1.0 / 60.0
-
     public private(set) var tick = 0
-    public private(set) var player: Fighter
-    public private(set) var enemies: [Fighter] = []
+    public internal(set) var player = Fighter(id: -1, x: 100)
+    public internal(set) var enemies: [Fighter] = []
     public private(set) var sections: [WorldSection] = []
+    public internal(set) var chests: [MarchChest] = []
+    public internal(set) var pickups: [PickupSpawn] = []
+    public private(set) var buffTicks: [PickupKind: Int] = [:]
+    public private(set) var events: [GameEvent] = []
     public private(set) var score = 0
+    public private(set) var kills = 0
     public private(set) var distance = 0.0
     public private(set) var firstEncounterStarted = false
     public private(set) var firstEncounterCompleted = false
     public private(set) var endReason: EndReason?
+    public private(set) var defeatedByElite = false
+    public var strikeHint: Bool {
+        guard firstEncounterStarted, !firstEncounterCompleted, player.canMove, player.cooldownTicks == 0,
+              let target = enemies.first(where: { $0.id == 0 && $0.health > 0 }) else { return false }
+        let slash = ActorPlacement(actor: .knight, pose: .attack, index: 1,
+                                   x: player.x, y: player.y, facing: player.facing, scale: player.visualScale)
+        return frames.overlap(slash, target.placement)
+    }
 
-    private static let startX = 100.0
-    private static let footRadius = 8.0
     private let world: WorldGenerator
-    private let opening: OpeningDifficulty
+    private let frames: ActorFrames
     private let firstSpawnX: Double?
     private var random: CombatRandom
     private var sectionIndex = -1
-    private var surfaces: [Surface] = []
     private var spawnFrontier = -1.0
+    private var nextDropID = -1
 
-    public init(seed: UInt64, opening: OpeningDifficulty = .standard) {
-        self.opening = opening
-        world = WorldGenerator(seed: seed, opening: opening)
+    public init(seed: UInt64, order: EncounterOrder = .varied, frames: ActorFrames = .fallback) {
+        world = WorldGenerator(seed: seed, order: order)
+        self.frames = frames
         firstSpawnX = world.section(at: 0).enemies.first(where: { $0.id == 0 })?.x
         random = CombatRandom(seed: seed)
-        player = Fighter(id: -1, x: Self.startX, y: 0, facing: 1, health: 100, isBoss: false)
-        updateWorld()
+        streamWorld()
     }
 
     public mutating func step(_ input: GameInput) {
+        events.removeAll(keepingCapacity: true)
         guard endReason == nil else { return }
         tick += 1
-        let playerStrike = Self.advanceAction(&player, windup: 4, recovery: 10)
-        let canMove = !player.action.blocksMovement
-        let axis = input.move.isFinite ? min(1, max(-1, input.move)) : 0
-        if canMove {
-            if axis != 0 { player.facing = axis < 0 ? -1 : 1 }
-            if input.jump && player.grounded {
-                player.velocityY = 10.8
-                player.grounded = false
-            }
-            if input.attack { player.enter(.windup) }
-        }
-        Self.move(&player, dx: canMove ? axis * 4.5 : 0, surfaces: surfaces)
-        if !player.action.blocksMovement {
-            player.enter(player.grounded ? (axis == 0 ? .idle : .run) : .jump)
-        }
-        distance = max(distance, player.x - Self.startX)
-        updateWorld()
-        if player.y < -180 {
-            player.health = 0
-            player.enter(.dead)
-            endReason = .fell
-            return
+        player.advance()
+        movePlayer(input)
+        distance = max(distance, player.x - 100)
+        streamWorld()
+        if !firstEncounterStarted, let firstSpawnX, player.x >= firstSpawnX - 340 {
+            firstEncounterStarted = true
+            events.append(.duelStarted)
         }
 
-        if let firstSpawnX, abs(player.x - firstSpawnX) <= 280 {
-            firstEncounterStarted = true
-        }
-        if playerStrike { strikeEnemies() }
+        if player.action == .strike { strikeEnemies() }
         for index in enemies.indices {
-            updateEnemy(at: index)
-            if player.health == 0 {
-                endReason = .defeated
-                break
+            updateEnemy(index)
+            if player.health <= 0 { break }
+        }
+        if player.health > 0 {
+            if !firstEncounterCompleted, let firstSpawnX, player.x >= firstSpawnX + 280 {
+                firstEncounterCompleted = true
+                events.append(.duelBypassed)
             }
+            for kind in PickupKind.allCases {
+                if let active = buffTicks[kind] {
+                    buffTicks[kind] = active == 1 ? nil : active - 1
+                }
+            }
+            collectLoot()
         }
-        if endReason == nil, let firstSpawnX, player.x >= firstSpawnX + 280 {
-            firstEncounterCompleted = firstEncounterStarted
+        let cutoff = player.x - 1_500
+        enemies.removeAll { ($0.action == .dead && $0.actionTicks >= 84) || $0.x < cutoff }
+        pickups.removeAll { $0.x < cutoff }
+        chests.removeAll { $0.x < cutoff }
+    }
+
+    private mutating func movePlayer(_ input: GameInput) {
+        let axis = input.move.isFinite ? min(1, max(-1, input.move)) : 0
+        if player.canMove {
+            if axis != 0 { player.facing = axis < 0 ? -1 : 1 }
+            if input.jump && player.grounded { player.velocityY = 11 }
+            let speed = buffTicks[.speed] != nil
+            let oldX = player.x
+            var next = max(0, oldX + axis * (speed ? 16 : 10))
+            for i in enemies.indices where enemies[i].isElite && enemies[i].health > 0 {
+                let x = enemies[i].x
+                guard axis != 0, player.y < enemies[i].y + 96 else { continue }
+                if speed {
+                    let crossed = (oldX < x && next >= x) || (oldX > x && next <= x)
+                    if crossed && !enemies[i].passedWithSpeed {
+                        enemies[i].passedWithSpeed = true
+                        events.append(.speedPass)
+                    }
+                } else if axis > 0 && oldX <= x {
+                    next = min(next, max(oldX, x - 52))
+                } else if axis < 0 && oldX >= x {
+                    next = max(next, min(oldX, x + 52))
+                }
+            }
+            player.x = next
+            if input.attack && player.cooldownTicks == 0 { player.enter(.windup) }
         }
-        enemies.removeAll { enemy in
-            (enemy.action == .dead && enemy.actionTicks >= 32) ||
-            enemy.x < player.x - 1_000
+        player.velocityY -= 0.75
+        player.y = max(0, player.y + player.velocityY)
+        player.grounded = player.y == 0
+        if player.grounded { player.velocityY = 0 }
+        if player.canMove {
+            player.enter(player.grounded ? (axis == 0 ? .idle : .run) : .jump)
         }
     }
 
-    private mutating func updateWorld() {
-        let current = Int(player.x / WorldGenerator.sectionWidth)
-        if current != sectionIndex {
-            sectionIndex = current
-            sections = (max(0, current - 1)...(current + 1)).map { world.section(at: $0) }
-            surfaces = sections.flatMap(\.surfaces)
+    private mutating func streamWorld() {
+        let section = Int(player.x / WorldGenerator.sectionWidth)
+        if section != sectionIndex {
+            sectionIndex = section
+            sections = (max(0, section - 1)...(section + 1)).map { world.section(at: $0) }
         }
-        let ahead = player.x + 960
+        let ahead = player.x + 1_100
         guard ahead > spawnFrontier else { return }
         for section in sections {
             for spawn in section.enemies where spawn.x > spawnFrontier && spawn.x <= ahead {
-                enemies.append(Fighter(id: spawn.id, x: spawn.x, y: spawn.y, facing: -1,
-                                       health: spawn.isBoss ? 80 : 40, isBoss: spawn.isBoss))
+                enemies.append(Fighter(id: spawn.id, x: spawn.x, isElite: spawn.isElite, tier: spawn.tier))
+            }
+            if let chest = section.chest, chest.x > spawnFrontier && chest.x <= ahead {
+                chests.append(MarchChest(chest))
+            }
+            if let pickup = section.pickup, pickup.x > spawnFrontier && pickup.x <= ahead {
+                pickups.append(pickup)
             }
         }
         spawnFrontier = ahead
     }
 
-    /// Returns true only on the first tick of a strike, regardless of rendering rate.
-    private static func advanceAction(_ actor: inout Fighter, windup: Int, recovery: Int) -> Bool {
-        actor.actionTicks += 1
-        actor.immuneTicks = max(0, actor.immuneTicks - 1)
-        switch actor.action {
-        case .windup where actor.actionTicks >= windup:
-            actor.enter(.strike)
-            return true
-        case .strike where actor.actionTicks >= 3:
-            actor.enter(.recover)
-        case .recover where actor.actionTicks >= recovery, .hit where actor.actionTicks >= 7:
-            actor.enter(.idle)
-        default:
-            break
-        }
-        return false
-    }
-
-    private static func move(_ actor: inout Fighter, dx: Double, surfaces: [Surface]) {
-        var nextX = max(0, actor.x + dx)
-        if dx != 0 {
-            for surface in surfaces where !surface.oneWay && actor.y < surface.y - 0.01 {
-                if dx > 0 && actor.x + footRadius <= surface.startX {
-                    nextX = min(nextX, surface.startX - footRadius)
-                } else if dx < 0 && actor.x - footRadius >= surface.endX {
-                    nextX = max(nextX, surface.endX + footRadius)
-                }
-            }
-        }
-        actor.x = nextX
-        actor.velocityY -= 0.45
-        let nextY = actor.y + actor.velocityY
-        var landing: Double?
-        if actor.velocityY <= 0 {
-            // Allow ascending through a one-way ledge; use the highest crossed top on descent.
-            for surface in surfaces where actor.x + footRadius > surface.startX &&
-                actor.x - footRadius < surface.endX &&
-                actor.y >= surface.y && nextY <= surface.y {
-                landing = max(landing ?? surface.y, surface.y)
-            }
-        }
-        actor.grounded = landing != nil
-        actor.y = landing ?? nextY
-        if actor.grounded { actor.velocityY = 0 }
-    }
-
-    private static func reaches(_ attacker: Fighter, _ target: Fighter, reach: Double) -> Bool {
-        let ahead = (target.x - attacker.x) * Double(attacker.facing)
-        return ahead >= -12 && ahead <= reach && abs(target.y - attacker.y) < 46
-    }
-
     private mutating func strikeEnemies() {
-        for index in enemies.indices where enemies[index].health > 0 && enemies[index].immuneTicks == 0 {
-            guard Self.reaches(player, enemies[index], reach: 70) else { continue }
-            let damage = random.roll(8...20)
-            enemies[index].takeDamage(damage)
-            if enemies[index].health == 0 {
-                score += random.roll(enemies[index].isBoss ? 25...50 : 10...16)
-                if enemies[index].id == 0 { firstEncounterCompleted = true }
+        for i in enemies.indices where enemies[i].health > 0 && !player.swingTargets.contains(enemies[i].id) {
+            guard frames.overlap(player.placement, enemies[i].placement) else { continue }
+            player.swingTargets.insert(enemies[i].id)
+            let critical = random.roll(0...99) < 15
+            var damage = random.roll(13...24)
+            if buffTicks[.damage] != nil { damage *= 2 }
+            if critical { damage = damage * 18 / 10 }
+            enemies[i].health = max(0, enemies[i].health - damage)
+            events.append(.hit(targetID: enemies[i].id, x: enemies[i].x, y: enemies[i].y,
+                               damage: damage, critical: critical))
+            if player.swingTargets.count == 2 { events.append(.cleave) }
+            if enemies[i].health == 0 {
+                enemies[i].enter(.dead)
+                rewardKill(enemies[i])
+            } else if enemies[i].stunImmunity == 0 && enemies[i].visualPose != .attack {
+                enemies[i].enter(.hit)
+                enemies[i].stunImmunity = 40
             }
         }
     }
 
-    private mutating func updateEnemy(at index: Int) {
-        var enemy = enemies[index]
-        // On a long retreat, preserve already-streamed encounters beyond the loaded terrain.
-        if enemy.health > 0 && enemy.x > player.x + 1_100 { return }
-        let easierOpening = opening == .gentle && enemy.id == 0
-        let strike = Self.advanceAction(&enemy, windup: easierOpening ? 36 : 24, recovery: 23)
-        if strike && player.immuneTicks == 0 && Self.reaches(enemy, player, reach: 55) {
-            player.takeDamage(random.roll(8...18))
+    private mutating func rewardKill(_ enemy: Fighter) {
+        kills += 1
+        let valor = random.roll(enemy.isElite ? 40...70 : 15...24)
+        score += valor
+        events.append(.killed(id: enemy.id, x: enemy.x, y: enemy.y, valor: valor))
+        if enemy.id == 0 && !firstEncounterCompleted {
+            firstEncounterCompleted = true
+            events.append(.duelKilled)
         }
-        if !enemy.action.blocksMovement {
-            let difference = player.x - enemy.x
-            let encounterOpen = enemy.id != 0 || firstEncounterStarted
-            let nearby = encounterOpen && abs(difference) <= 280 && abs(player.y - enemy.y) < 145
-            // Hysteresis keeps the enemy engaged when the knight retreats a few steps.
-            enemy.chasing = nearby || (enemy.chasing && abs(difference) < 380)
-            var dx = 0.0
-            if enemy.chasing {
-                enemy.facing = difference < 0 ? -1 : 1
-                if Self.reaches(enemy, player, reach: 47) {
-                    enemy.enter(.windup)
-                } else if abs(difference) > 25 {
-                    dx = Double(enemy.facing) * 1.6
+        for i in chests.indices where chests[i].guardID == enemy.id { chests[i].isLocked = false }
+        if random.roll(0...99) < (enemy.isElite ? 28 : 8) {
+            heal(random.roll(enemy.isElite ? 15...25 : 10...18))
+        }
+        if enemy.isElite && random.roll(0...99) < 15 { dropBuff(at: enemy.x) }
+    }
+
+    private mutating func updateEnemy(_ i: Int) {
+        var enemy = enemies[i]
+        if enemy.health > 0 && abs(enemy.x - player.x) > 1_100 { return }
+        enemy.advance()
+        if enemy.canMove {
+            let delta = player.x - enemy.x
+            let nearby = abs(delta) <= 340 && player.y < 105 && (enemy.id != 0 || firstEncounterStarted)
+            if nearby {
+                enemy.facing = delta < 0 ? -1 : 1
+                if !enemy.noticed {
+                    enemy.noticed = true
+                    enemy.enter(.react)
+                } else {
+                    let attackRange = enemy.isElite ? 62.0 : 45.0
+                    if abs(delta) <= attackRange && enemy.cooldownTicks == 0 {
+                        enemy.enter(.windup)
+                    } else if abs(delta) > attackRange - 4 {
+                        enemy.x += Double(enemy.facing) * (enemy.isElite ? 2.6 : 2.2)
+                        enemy.enter(.run)
+                    } else {
+                        enemy.enter(.idle)
+                    }
                 }
             } else {
                 if enemy.x <= enemy.spawnX - 42 { enemy.facing = 1 }
                 if enemy.x >= enemy.spawnX + 42 { enemy.facing = -1 }
-                dx = Double(enemy.facing) * 0.6
+                enemy.x = max(0, enemy.x + Double(enemy.facing) * 0.75)
+                enemy.enter(.run)
             }
-            if enemy.grounded && dx != 0 {
-                let toe = enemy.x + dx + Double(enemy.facing) * Self.footRadius
-                let supported = surfaces.contains {
-                    toe >= $0.startX && toe <= $0.endX && abs($0.y - enemy.y) < 1
-                }
-                if !supported {
-                    dx = 0
-                    if !enemy.chasing { enemy.facing *= -1 }
-                }
-            }
-            Self.move(&enemy, dx: dx, surfaces: surfaces)
-            if !enemy.action.blocksMovement { enemy.enter(dx == 0 ? .idle : .run) }
-        } else if enemy.health > 0 {
-            Self.move(&enemy, dx: 0, surfaces: surfaces)
         }
-        enemies[index] = enemy
+        if enemy.action == .strike && !enemy.swingTargets.contains(player.id) &&
+            frames.overlap(enemy.placement, player.placement) {
+            enemy.swingTargets.insert(player.id)
+            if player.invulnerability == 0 {
+                let tier = 1 + 0.15 * Double(enemy.tier)
+                let low = Int(Double(enemy.isElite ? 12 : 8) * tier)
+                let high = Int(Double(enemy.isElite ? 22 : 16) * tier)
+                var damage = random.roll(low...high)
+                if buffTicks[.shield] != nil { damage = max(1, damage / 2) }
+                player.health = max(0, player.health - damage)
+                player.invulnerability = 30
+                player.enter(player.health == 0 ? .dead : .hit)
+                events.append(.hit(targetID: player.id, x: player.x, y: player.y,
+                                   damage: damage, critical: false))
+                if player.health == 0 {
+                    endReason = .defeated
+                    defeatedByElite = enemy.isElite
+                }
+            }
+        }
+        enemies[i] = enemy
     }
+
+    private mutating func collectLoot() {
+        guard player.y <= 46 else { return }
+        for i in chests.indices where !chests[i].isOpen && !chests[i].isLocked && abs(player.x - chests[i].x) <= 40 {
+            chests[i].isOpen = true
+            let chest = chests[i]
+            events.append(.chestOpened(id: chest.id, x: chest.x))
+            if chest.guardID == nil && random.roll(0...99) < 70 {
+                heal(random.roll(20...45))
+            } else {
+                dropBuff(at: chest.x)
+            }
+        }
+        for pickup in pickups where abs(pickup.x - player.x) <= 35 {
+            buffTicks[pickup.kind] = 600
+            events.append(.pickup(kind: pickup.kind, x: pickup.x))
+        }
+        pickups.removeAll { abs($0.x - player.x) <= 35 }
+    }
+
+    private mutating func dropBuff(at x: Double) {
+        let kinds = PickupKind.allCases
+        pickups.append(PickupSpawn(id: nextDropID, x: x, kind: kinds[random.roll(0...(kinds.count - 1))]))
+        nextDropID -= 1
+    }
+
+    private mutating func heal(_ requested: Int) {
+        let amount = min(requested, player.maxHealth - player.health)
+        if amount > 0 {
+            player.health += amount
+            events.append(.healed(amount: amount, x: player.x))
+        }
+    }
+
+    #if DEBUG
+    public mutating func prepareForUITestDefeat() {
+        guard let index = enemies.firstIndex(where: { $0.id == 0 }) else { return }
+        player.x = enemies[index].x - 30
+        player.health = 1
+    }
+    #endif
 }
 
-/// Independent from terrain selection so combat draws never shuffle future sections.
 private struct CombatRandom {
     private var state: UInt64
-
-    init(seed: UInt64) {
-        state = seed ^ 0xD1B54A32D192ED03
-    }
+    init(seed: UInt64) { state = seed ^ 0xD1B54A32D192ED03 }
 
     mutating func roll(_ range: ClosedRange<Int>) -> Int {
         state &+= 0x9E3779B97F4A7C15

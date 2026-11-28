@@ -1,21 +1,26 @@
-# KnightScroll for iOS
+# KnightScroll · Endless March
 
-KnightScroll is a landscape, player-paced endless swordfighter. Move with your left thumb and use Jump and Attack with your right. You can fight on the lower road or jump over guards from the battlements. Watch the raised sword and exclamation point for an incoming attack. Distance records your furthest progress, and fighting adds points. The results screen lets you retry the same route or start a new one. Personal bests are stored on the device.
+A landscape swordfighter for iPhone and iPad. You set the pace on a continuous road. Move left or right, jump, and tap or hold Strike. The first skeleton raises its weapon before swinging. Step away, jump, or time your own attack. One swing can hit multiple skeletons. Ordinary skeletons let you pass. Elites block the road, and Speed lets you slip through them.
 
-## Run the app
+March measures your furthest advance in metres. Valor comes from kills, and Vitality is your remaining health. Defeat leads directly to a same-road retry or a new seed. Personal bests and completed skill feats are saved on the device.
 
-1. On a Mac with Xcode 16 or later, open `ios/KnightScroll.xcodeproj` and select the shared **KnightScroll** scheme.
-2. Choose an iPhone or iPad simulator running iOS 17 or later and press Run.
-3. For a physical device, select a development team in **Signing & Capabilities**. If your team needs a unique bundle identifier, set it there. Choose the device and press Run.
+## Run in Xcode
 
-`swift test --package-path ios` runs the Swift game, clock, terrain, and playtest tests. Product → Test in Xcode also runs the iOS smoke tests. The GitHub Actions workflow runs both on a Mac runner.
+1. Open `ios/KnightScroll.xcodeproj` on a Mac with Xcode 16 or newer.
+2. Choose the shared **KnightScroll** scheme and an iPhone or iPad simulator running iOS 17 or later. Press Run.
+3. To install on your own device, select your Apple development team under **Signing & Capabilities**, select your connected device, and press Run. Use a bundle ID registered to your team if needed.
 
-## Code layout
+Use Product → Test in Xcode for the iOS interaction tests. Run `swift test --package-path ios` from the repository root to test the simulation on macOS or Linux. GitHub Actions also builds the Release device target and packages the simulator app.
 
-- `Sources/KnightScrollCore` owns the fixed 60 Hz simulation, seeded terrain, combat, and local playtest aggregate data.
-- `KnightScrollApp` owns the SpriteKit renderer, SwiftUI menus and HUD, multitouch input, and app lifecycle. The knight and skeleton sprites come from the original `img/Player` and `img/Skeleton` frames. The iOS PNGs in `GameAssets` use a uniform transparent canvas and a feet anchor at `(0.50, 10/96)` in SpriteKit coordinates.
-- `Tests/KnightScrollCoreTests` tests deterministic combat, generated terrain, rate-independent timing, and playtest enrollment, replay, and return semantics.
+## How the endless road works
 
-The opening is hand-authored. Subsequent sections choose among road, battlement, and gap layouts, with a boss every fifth section. The seed controls terrain choices and combat rolls. Retrying repeats the route and the combat random sequence. Identical gameplay outcomes require identical inputs. The camera and art are independent of hitboxes. The repaired desktop reference jumps 73 units high over 29 ticks at 60 Hz. Its sword hitbox is 157 units wide and centered 90 units forward. All four knight attack frames play at a nominal 100 ms per frame. The iOS jump reaches about 124 units to clear the battlements. Its sword uses a 70-point forward reach, with explicit windup and recovery. Encounters start as the knight advances.
+Each 1,500-point section extends the same ground line. The introduction teaches a duel, a cleave opportunity, an elite, a guarded chest, and a recovery pickup. Later cycles mix those encounters with patrols. Difficulty rises every 200 m up to tier five. A seed reproduces the road, and repeating the same inputs also reproduces the combat rolls.
 
-The optional local playtest compares opening attack windups and can export a participant summary through Settings. See [the playtest guide](PLAYTEST.md) for enrollment, outcome definitions, references, and how to interpret the results.
+Speed increases movement by 60%, Damage doubles attack damage, and Shield halves incoming damage. Each lasts ten seconds of active play. Chests give healing or a power-up. Defeating an elite opens access to its guarded chest. Players can track a skill feat across runs and retry from the results screen. The optional local playtest measures voluntary replay and return. [Study design and evidence](PLAYTEST.md)
+
+## Implementation
+
+- `Sources/KnightScrollCore` contains the deterministic 60 Hz simulation, combat, streamed encounters and local playtest recorder.
+- `KnightScrollApp` uses SpriteKit to draw the world, UIKit for simultaneous touch controls and SwiftUI for the HUD and menus. Backgrounding pauses the game. Resume resets the simulation clock so a time gap cannot consume a buff or advance a fight.
+- `KnightScrollApp/GameAssets` contains all 109 original knight and skeleton animation frames. Rendering and hit detection use the same frame index, opaque pixels, facing, scale and foot anchor. The textures for chests and the three pickups come from the completed game's procedural drawings.
+- Run `python3 ios/Tools/generate_actor_assets.py --check` with Pillow installed to verify the actor textures and collision masks against the original files in `img`.

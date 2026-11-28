@@ -11,4 +11,4 @@ Currently if you download the files and then build the main.py file the game win
 
 ## iOS edition
 
-The native landscape edition uses Swift and SpriteKit and adds a seeded, endless scrolling world. Open `ios/KnightScroll.xcodeproj` on a Mac to run it. [Build and playtest instructions](ios/README.md)
+Endless March is the native Swift and SpriteKit edition for iPhone and iPad. The seeded road brings the original knight and skeleton combat into an endless series of duels, patrols and guarded chests. Open `ios/KnightScroll.xcodeproj` on a Mac to run it. [Build and playtest instructions](ios/README.md)

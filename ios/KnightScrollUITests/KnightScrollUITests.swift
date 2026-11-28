@@ -9,6 +9,7 @@ final class KnightScrollUITests: XCTestCase {
     func testStartPauseResumeAndEnd() {
         let app = XCUIApplication()
         app.launch()
+        XCTAssertTrue(app.staticTexts["Endless March"].exists)
         app.buttons["start-run"].tap()
         app.buttons["pause"].tap()
         XCTAssertTrue(app.staticTexts["Paused"].exists)
@@ -30,31 +31,53 @@ final class KnightScrollUITests: XCTestCase {
         XCTAssertTrue(app.buttons["pause"].exists)
     }
 
-    func testDefeatOffersReplayOptions() {
+    func testHeldMovementAdvancesMarch() {
         let app = XCUIApplication()
         app.launch()
         app.buttons["start-run"].tap()
         let right = app.buttons["control-right"]
         XCTAssertTrue(right.waitForExistence(timeout: 5))
-        let distance = app.descendants(matching: .any)["hud-distance"].firstMatch
-        let initialDistance = distance.value as? String
-        right.press(forDuration: 2)
-        XCTAssertNotEqual(distance.value as? String, initialDistance, "Holding Right should move the knight")
+        attachScreenshot("Endless March — opening", app: app)
+        let hud = app.descendants(matching: .any)
+        let march = hud["hud-march"].firstMatch
+        let initialValue = march.value as? String
+        XCTAssertNotNil(initialValue)
+        XCTAssertTrue(hud["hud-valor"].firstMatch.exists)
+        XCTAssertTrue(hud["hud-vitality"].firstMatch.exists)
+        right.press(forDuration: 0.8)
+        XCTAssertNotEqual(march.value as? String, initialValue)
+        attachScreenshot("Endless March — first duel", app: app)
+        app.buttons["control-strike"].press(forDuration: 0.8)
+        XCTAssertTrue(app.buttons["pause"].exists)
+    }
+
+    func testDefeatOffersInstantRetry() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-test-duel"]
+        app.launch()
+        app.buttons["start-run"].tap()
+        XCTAssertTrue(app.buttons["pause"].waitForExistence(timeout: 3))
         let retry = app.buttons["Retry same route"]
-        for _ in 0..<3 where !retry.exists {
-            right.press(forDuration: 8)
-        }
-        XCTAssertTrue(retry.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(retry.waitForExistence(timeout: 24), app.debugDescription)
+        XCTAssertTrue(retry.isHittable, "Retry must be visible without scrolling")
         XCTAssertTrue(app.buttons["New route"].exists)
+        attachScreenshot("Endless March — result", app: app)
         retry.tap()
-        XCTAssertTrue(app.buttons["pause"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["pause"].waitForExistence(timeout: 3))
+    }
+
+    private func attachScreenshot(_ name: String, app: XCUIApplication) {
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = name
+        image.lifetime = .keepAlways
+        add(image)
     }
 
     func testPlaytestSettingsAreReachable() {
         let app = XCUIApplication()
         app.launch()
         app.buttons["Settings"].tap()
-        XCTAssertTrue(app.switches["Join the local playtest"].exists)
+        XCTAssertTrue(app.staticTexts["Local playtest"].exists || app.buttons["Join playtest"].exists || app.buttons["Export playtest report"].exists)
         app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["start-run"].exists)
     }
