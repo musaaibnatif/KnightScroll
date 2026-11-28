@@ -83,7 +83,9 @@ final class KnightScrollUITests: XCTestCase {
     }
 
     private func attachScreenshot(_ name: String, app: XCUIApplication) {
-        let image = XCTAttachment(screenshot: app.screenshot())
+        let window = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(window.width, window.height, "The game should occupy a landscape window")
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         image.name = name
         image.lifetime = .keepAlways
         add(image)
