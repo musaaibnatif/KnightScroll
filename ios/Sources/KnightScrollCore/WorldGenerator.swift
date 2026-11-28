@@ -119,8 +119,8 @@ public struct WorldGenerator: Sendable {
     }
 
     private static func tier(atX x: Double) -> Int {
-        // March starts at x = 90, advances 1 m per 50 points and gains a tier every 200 m.
-        min(5, max(0, Int((x - 90) / 10_000)))
+        let meters = (x - GameSession.startX) / GameSession.pointsPerMeter
+        return min(5, max(0, Int(meters / 200)))
     }
 
     private func templateIndex(for index: Int) -> Int {

@@ -38,10 +38,12 @@ final class GameCoordinator: ObservableObject {
     @Published private(set) var featsEarned: Int
 
     let scene = GameScene(size: CGSize(width: 1000, height: 560))
-    private let recorder = PlaytestRecorder()
+    private let recorder: PlaytestRecorder
     private let defaults: UserDefaults
     private var runSeed: UInt64 = 0
     private var backgroundedDuringRun = false
+    private var previousBestScore = 0
+    private var previousBestMeters = 0
     private static let scoreKey = "march.bestValor.v1"
     private static let distanceKey = "march.bestDistance.v1"
     private static let featKey = "march.feats.v1"
@@ -57,6 +59,7 @@ final class GameCoordinator: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        self.recorder = PlaytestRecorder(defaults: defaults)
         bestScore = defaults.integer(forKey: Self.scoreKey)
         bestMeters = defaults.integer(forKey: Self.distanceKey)
         featsEarned = defaults.integer(forKey: Self.featKey)
@@ -79,6 +82,8 @@ final class GameCoordinator: ObservableObject {
             featCompleted = false
             defaults.set(false, forKey: Self.pendingFeatKey)
         }
+        previousBestScore = bestScore
+        previousBestMeters = bestMeters
         run = RunDisplay()
         feedbackGiven = false
         frustrationGiven = false
@@ -186,7 +191,7 @@ final class GameCoordinator: ObservableObject {
                                  kills: status.kills)
         if display != run { run = display }
         guard status.defeat != nil else { return }
-        improvedBest = run.score > bestScore || run.meters > bestMeters
+        improvedBest = run.score > previousBestScore || run.meters > previousBestMeters
         saveBests()
         scene.setPaused(true)
         recorder.endRun(defeated: true)

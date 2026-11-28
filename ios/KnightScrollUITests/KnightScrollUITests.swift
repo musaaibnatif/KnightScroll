@@ -51,6 +51,22 @@ final class KnightScrollUITests: XCTestCase {
         XCTAssertTrue(app.buttons["pause"].exists)
     }
 
+    func testHeldStrikeEarnsValorThroughTheTouchControls() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-test-combat"]
+        app.launch()
+        app.buttons["start-run"].tap()
+        let strike = app.buttons["control-strike"]
+        XCTAssertTrue(strike.waitForExistence(timeout: 5))
+        strike.press(forDuration: 4)
+        let score = app.descendants(matching: .any)["hud-valor"].firstMatch
+        let valor = Int(score.value as? String ?? "") ?? 0
+        XCTAssertTrue((15...24).contains(valor), "Defeating the opening guard should earn Valor")
+        app.buttons["pause"].tap()
+        app.buttons["End run"].tap()
+        XCTAssertTrue(app.buttons["start-run"].exists)
+    }
+
     func testDefeatOffersInstantRetry() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-test-duel"]

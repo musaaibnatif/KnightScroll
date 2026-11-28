@@ -146,8 +146,10 @@ public struct Fighter: Equatable, Sendable {
 /// World positions are measured at the fighter's feet. A tick is exactly 1/60 second.
 public struct GameSession {
     public static let tickDuration = 1.0 / 60.0
+    public static let startX = 100.0
+    public static let pointsPerMeter = 50.0
     public private(set) var tick = 0
-    public internal(set) var player = Fighter(id: -1, x: 100)
+    public internal(set) var player = Fighter(id: -1, x: Self.startX)
     public internal(set) var enemies: [Fighter] = []
     public private(set) var sections: [WorldSection] = []
     public internal(set) var chests: [MarchChest] = []
@@ -191,7 +193,7 @@ public struct GameSession {
         tick += 1
         player.advance()
         movePlayer(input)
-        distance = max(distance, player.x - 100)
+        distance = max(distance, player.x - Self.startX)
         streamWorld()
         if !firstEncounterStarted, let firstSpawnX, player.x >= firstSpawnX - 340 {
             firstEncounterStarted = true
@@ -403,10 +405,10 @@ public struct GameSession {
     }
 
     #if DEBUG
-    public mutating func prepareForUITestDefeat() {
-        guard let index = enemies.firstIndex(where: { $0.id == 0 }) else { return }
-        player.x = enemies[index].x - 30
-        player.health = 1
+    public mutating func prepareForUITestDuel(lowVitality: Bool) {
+        guard let guardFighter = enemies.first(where: { $0.id == 0 }) else { return }
+        player.x = guardFighter.x - (lowVitality ? 30 : 85)
+        if lowVitality { player.health = 1 }
     }
     #endif
 }

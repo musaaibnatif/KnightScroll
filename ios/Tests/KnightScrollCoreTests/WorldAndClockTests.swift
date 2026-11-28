@@ -23,7 +23,7 @@ final class WorldAndClockTests: XCTestCase {
                     XCTAssertTrue(ids.insert(enemy.id).inserted)
                     XCTAssertTrue((floor.startX..<floor.endX).contains(enemy.x))
                     XCTAssertEqual(enemy.y, floor.y)
-                    XCTAssertEqual(enemy.tier, min(5, Int((enemy.x - 90) / 10_000)))
+                    XCTAssertEqual(enemy.tier, min(5, Int((enemy.x - 100) / 10_000)))
                 }
                 if let chest = section.chest {
                     XCTAssertTrue(ids.insert(chest.id).inserted)

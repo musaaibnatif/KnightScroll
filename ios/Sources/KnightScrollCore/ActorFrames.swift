@@ -72,7 +72,7 @@ public struct ActorFrames: Sendable {
         let manifest = try JSONDecoder().decode(Manifest.self, from: data)
         guard manifest.version == 1, manifest.alphaThreshold == 127,
               (1...512).contains(manifest.width), (1...512).contains(manifest.height),
-              manifest.anchorX * 2 == manifest.width, (0...manifest.height).contains(manifest.anchorY) else {
+              manifest.width.isMultiple(of: 2), manifest.anchorX == manifest.width / 2, (0...manifest.height).contains(manifest.anchorY) else {
             throw ManifestError.invalid
         }
         for actor in ActorKind.allCases {
@@ -90,7 +90,7 @@ public struct ActorFrames: Sendable {
                     for run in frame.runs {
                         guard run.count == 3, rows.indices.contains(run[0]),
                               run[1] >= 0, run[1] < run[2], run[2] <= manifest.width,
-                              rows[run[0]].last?.upperBound ?? 0 <= run[1] else {
+                              (rows[run[0]].last?.upperBound ?? 0) <= run[1] else {
                             throw ManifestError.invalid
                         }
                         rows[run[0]].append(run[1]..<run[2])

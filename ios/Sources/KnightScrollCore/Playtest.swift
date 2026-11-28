@@ -69,8 +69,8 @@ public final class PlaytestRecorder {
     private var awaitingDefeatAnswer = false
     private var awaitingFrustrationAnswer = false
 
-    public convenience init() {
-        self.init(defaults: .standard, now: Date.init, chooseTreatment: Bool.random)
+    public convenience init(defaults: UserDefaults = .standard) {
+        self.init(defaults: defaults, now: Date.init, chooseTreatment: Bool.random)
     }
 
     init(defaults: UserDefaults, now: @escaping () -> Date, chooseTreatment: @escaping () -> Bool) {

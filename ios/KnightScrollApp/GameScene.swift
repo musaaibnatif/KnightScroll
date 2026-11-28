@@ -81,8 +81,10 @@ final class GameScene: SKScene {
     func start(seed: UInt64, order: EncounterOrder) {
         session = GameSession(seed: seed, order: order, frames: art.frames)
         #if DEBUG
-        if !preparedTestDuel && ProcessInfo.processInfo.arguments.contains("-ui-test-duel") {
-            session.prepareForUITestDefeat()
+        let arguments = ProcessInfo.processInfo.arguments
+        let lowVitality = arguments.contains("-ui-test-duel")
+        if !preparedTestDuel && (lowVitality || arguments.contains("-ui-test-combat")) {
+            session.prepareForUITestDuel(lowVitality: lowVitality)
             preparedTestDuel = true
         }
         #endif
@@ -333,7 +335,7 @@ final class GameScene: SKScene {
             guard let remaining = session.buffTicks[kind], remaining > 0 else { return nil }
             return BuffDisplay(kind: kind, seconds: (remaining + 59) / 60)
         }
-        let status = RunStatus(distanceMeters: Int(session.distance / 50), score: session.score,
+        let status = RunStatus(distanceMeters: Int(session.distance / GameSession.pointsPerMeter), score: session.score,
                                health: session.player.health, defeat: defeat, buffs: buffs,
                                strikeHint: session.strikeHint, cooldownReady: session.player.cooldownTicks == 0 && [.idle, .run, .jump].contains(session.player.action),
                                kills: session.kills)
