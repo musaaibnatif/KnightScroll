@@ -10,6 +10,13 @@ enum GamePhase {
 struct BuffDisplay: Equatable {
     let kind: PickupKind
     let seconds: Int
+    let fillSteps: Int
+
+    init(kind: PickupKind, remainingTicks: Int) {
+        self.kind = kind
+        seconds = (remainingTicks + 59) / 60
+        fillSteps = min(48, (remainingTicks * 48 + 599) / 600)
+    }
 }
 
 struct RunDisplay: Equatable {

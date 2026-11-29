@@ -10,9 +10,11 @@ final class KnightScrollUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         XCTAssertTrue(app.staticTexts["Endless March"].exists)
+        attachScreenshot("Endless March — title", app: app)
         app.buttons["start-run"].tap()
         app.buttons["pause"].tap()
         XCTAssertTrue(app.staticTexts["Paused"].exists)
+        attachScreenshot("Endless March — paused", app: app)
         app.buttons["resume"].tap()
         XCTAssertTrue(app.buttons["control-jump"].exists)
         app.buttons["pause"].tap()
@@ -33,6 +35,7 @@ final class KnightScrollUITests: XCTestCase {
 
     func testHeldMovementAdvancesMarch() {
         let app = XCUIApplication()
+        app.launchArguments = ["-ui-test-font"]
         app.launch()
         app.buttons["start-run"].tap()
         let right = app.buttons["control-right"]
@@ -43,7 +46,9 @@ final class KnightScrollUITests: XCTestCase {
         let initialValue = march.value as? String
         XCTAssertNotNil(initialValue)
         XCTAssertTrue(hud["hud-valor"].firstMatch.exists)
-        XCTAssertTrue(hud["hud-vitality"].firstMatch.exists)
+        XCTAssertEqual(hud["hud-vitality"].firstMatch.value as? String, "100 / 100")
+        XCTAssertEqual(app.buttons["pause"].value as? String, "BrokenConsole-Bold",
+                       "The bundled display font should resolve by its PostScript name")
         right.press(forDuration: 0.8)
         XCTAssertNotEqual(march.value as? String, initialValue)
         attachScreenshot("Endless March — first duel", app: app)

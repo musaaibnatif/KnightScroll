@@ -52,6 +52,8 @@ private final class KeyFace: UIControl {
     weak var pad: CombatPad?
     private let symbol: UIImageView
     private let name = UILabel()
+    private var engaged = false
+    private var ready = true
 
     init(_ key: Key) {
         self.key = key
@@ -64,10 +66,10 @@ private final class KeyFace: UIControl {
         accessibilityIdentifier = "control-" + key.label.lowercased()
         if key == .strike { accessibilityHint = "Activate to hold Strike. Activate again to release." }
         if key.direction != 0 { accessibilityHint = "Activate to start or stop moving." }
-        layer.cornerRadius = 12
-        layer.borderWidth = 1
-        name.text = key.label
-        name.font = .systemFont(ofSize: 12, weight: .semibold)
+        isOpaque = false
+        backgroundColor = .clear
+        name.text = key.label.uppercased()
+        name.font = MarchStyle.uiFont(12)
         name.textAlignment = .center
         symbol.contentMode = .scaleAspectFit
         addSubview(symbol)
@@ -79,21 +81,53 @@ private final class KeyFace: UIControl {
 
     func showReady(_ ready: Bool) {
         guard key == .strike else { return }
+        self.ready = ready
         accessibilityValue = ready ? "Ready" : "Recovering"
         let sprite = ready ? key.symbol : "hourglass"
         let config = UIImage.SymbolConfiguration(pointSize: 19, weight: .bold)
         symbol.image = UIImage(systemName: sprite, withConfiguration: config)
+        setNeedsDisplay()
     }
 
     func light(_ on: Bool) {
-        let brass = UIColor(red: 0.96, green: 0.77, blue: 0.49, alpha: 1)
-        let pale = UIColor(red: 0.98, green: 0.96, blue: 0.89, alpha: 1)
-        let accent = key == .strike ? brass : pale
-        backgroundColor = on ? accent : UIColor(white: 0.06, alpha: 0.85)
-        symbol.tintColor = on ? .black : accent
-        name.textColor = on ? .black : accent
-        layer.borderColor = accent.withAlphaComponent(on ? 1 : 0.65).cgColor
+        engaged = on
+        let highlight = Self.color(key == .strike ? 0xffdc82 : 0xf0deb8)
+        symbol.tintColor = on ? Self.color(0xffdc82) : highlight
+        name.textColor = symbol.tintColor
         accessibilityTraits = on ? [.button, .selected] : [.button]
+        setNeedsDisplay()
+    }
+
+    override func draw(_ rect: CGRect) {
+        guard let context = UIGraphicsGetCurrentContext(), bounds.width >= 20, bounds.height >= 20 else { return }
+        context.setFillColor(Self.color(0x18161e).cgColor)
+        context.fill(bounds)
+        context.setStrokeColor(Self.color(0x26222c).cgColor)
+        context.stroke(bounds.insetBy(dx: 1, dy: 1), width: 2)
+        let well = bounds.insetBy(dx: 4, dy: 4)
+        context.setFillColor(Self.color(engaged ? 0x3c241a : 0x08060a).cgColor)
+        context.fill(well)
+        let gilt = engaged || (key == .strike && ready) ? UInt32(0xdcae58) : 0x826028
+        context.setStrokeColor(Self.color(gilt).cgColor)
+        context.stroke(well, width: 1)
+
+        for x in [well.minX, well.maxX] {
+            for y in [well.minY, well.maxY] {
+                let dx: CGFloat = x < well.midX ? 1 : -1
+                let dy: CGFloat = y < well.midY ? 1 : -1
+                context.move(to: CGPoint(x: x + dx * 8, y: y))
+                context.addLine(to: CGPoint(x: x, y: y))
+                context.addLine(to: CGPoint(x: x, y: y + dy * 8))
+                context.strokePath()
+                context.setFillColor(Self.color(0xc83c32).cgColor)
+                context.fill(CGRect(x: x - 1, y: y - 1, width: 2, height: 2))
+            }
+        }
+    }
+
+    private static func color(_ hex: UInt32) -> UIColor {
+        UIColor(red: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255,
+                blue: CGFloat(hex & 255) / 255, alpha: 1)
     }
 
     override func layoutSubviews() {

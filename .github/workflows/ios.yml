@@ -46,6 +46,8 @@ jobs:
           for asset in ActorFrames.json knight_idle_0.png skeleton_attack_7.png chest_open.png pickup_shield.png; do
             test -s "$app/GameAssets/$asset"
           done
+          cmp "ios/KnightScrollApp/GameAssets/Broken Console Bold.ttf" "$app/GameAssets/Broken Console Bold.ttf"
+          test "$(plutil -extract UIAppFonts.0 raw -o - "$app/Info.plist")" = "GameAssets/Broken Console Bold.ttf"
           ditto -c -k --keepParent "$app" KnightScroll-Simulator.zip
       - name: Run iOS smoke tests
         run: |

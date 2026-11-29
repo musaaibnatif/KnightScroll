@@ -195,7 +195,7 @@ final class GameScene: SKScene {
             if let existing = fighterNodes[fighter.id] {
                 node = existing
             } else {
-                node = FighterNode(knight: fighter.id == session.player.id, elite: fighter.isElite)
+                node = FighterNode(knight: fighter.id == session.player.id, elite: fighter.isElite, tier: fighter.tier)
                 fighterNodes[fighter.id] = node
                 actors.addChild(node.root)
             }
@@ -244,46 +244,40 @@ final class GameScene: SKScene {
     private func show(_ event: GameEvent) {
         switch event {
         case .hit(let target, let x, let y, let damage, let critical):
-            hitStopTicks = max(hitStopTicks, target == session.player.id || critical ? 4 : 2)
-            let color: UInt32 = target == session.player.id ? 0xff9086 : (critical ? 0xffce73 : 0xfff1d5)
-            showText(critical ? "CRIT \(damage)" : String(damage), x: x, y: y + 78, color: color)
+            let playerHit = target == session.player.id
+            hitStopTicks = max(hitStopTicks, playerHit || critical ? 4 : 2)
+            let color: UInt32 = playerHit ? 0xff5050 : (critical ? 0xff8c1e : 0xffe650)
+            showText(critical ? "\(damage)!" : String(damage), x: x, y: y + 78, color: color,
+                     size: playerHit || critical ? 28 : 20)
         case .killed(_, let x, let y, let valor):
-            showText("+\(valor) VALOR", x: x, y: y + 110, color: 0xffcf75)
+            showText("+\(valor) VALOR", x: x, y: y + 110, color: 0xdcae58)
         case .pickup(let kind, let x):
-            let name: String = switch kind {
-            case .speed: "SPEED UP"
-            case .damage: "DAMAGE UP"
-            case .shield: "SHIELD"
+            let (name, color): (String, UInt32) = switch kind {
+            case .speed: ("SPEED UP", 0x5adcf0)
+            case .damage: ("DAMAGE UP", 0xff8250)
+            case .shield: ("SHIELD", 0x96c8ff)
             }
-            showText(name, x: x, y: 89, color: 0xcde5d5)
+            showText(name, x: x, y: 89, color: color)
         case .healed(let amount, let x):
-            showText("+\(amount) HP", x: x, y: 122, color: 0xadf4bc)
+            showText("+\(amount)", x: x, y: 122, color: 0x82c387)
         case .cleave:
-            showText("CLEAVE", x: session.player.x, y: session.player.y + 112, color: 0xffcf75)
+            showText("CLEAVE", x: session.player.x, y: session.player.y + 112, color: 0xffdc82)
         case .duelStarted, .duelKilled, .duelBypassed, .chestOpened, .speedPass:
             break
         }
     }
 
-    private func showText(_ text: String, x: Double, y: Double, color: UInt32) {
-        let node = SKNode()
+    private func showText(_ text: String, x: Double, y: Double, color: UInt32, size: CGFloat = 20) {
+        let node = outlinedLabel(text, size: size, color: color)
         node.position = CGPoint(x: x, y: y)
-        let shadow = SKLabelNode(fontNamed: "AvenirNext-Heavy")
-        shadow.text = text
-        shadow.fontSize = 22
-        shadow.fontColor = UIColor(hex: 0x090d13)
-        shadow.position = CGPoint(x: 1, y: -2)
-        node.addChild(shadow)
-        let face = SKLabelNode(fontNamed: "AvenirNext-Heavy")
-        face.text = text
-        face.fontSize = 22
-        face.fontColor = UIColor(hex: color)
-        face.zPosition = 1
-        node.addChild(face)
         effects.addChild(node)
 
-        let fade = SKAction.sequence([.wait(forDuration: 0.30), .fadeOut(withDuration: 0.45)])
-        let float = SKAction.moveBy(x: 0, y: 31, duration: 0.75)
+        let fade = SKAction.sequence([.wait(forDuration: 25.0 / 60), .fadeOut(withDuration: 25.0 / 60)])
+        let rise = SKAction.moveBy(x: 0, y: 32, duration: 28.0 / 60)
+        rise.timingMode = .easeOut
+        let settle = SKAction.moveBy(x: 0, y: -18, duration: 22.0 / 60)
+        settle.timingMode = .easeIn
+        let float = SKAction.sequence([rise, settle])
         let show = UIAccessibility.isReduceMotionEnabled ? fade : SKAction.group([fade, float])
         node.run(.sequence([show, .removeFromParent()]))
     }
@@ -333,7 +327,7 @@ final class GameScene: SKScene {
             : nil
         let buffs = PickupKind.allCases.compactMap { kind -> BuffDisplay? in
             guard let remaining = session.buffTicks[kind], remaining > 0 else { return nil }
-            return BuffDisplay(kind: kind, seconds: (remaining + 59) / 60)
+            return BuffDisplay(kind: kind, remainingTicks: remaining)
         }
         let status = RunStatus(distanceMeters: Int(session.distance / GameSession.pointsPerMeter), score: session.score,
                                health: session.player.health, defeat: defeat, buffs: buffs,
@@ -411,7 +405,7 @@ private final class ChestNode {
     let root = SKNode()
     private let closed: SKSpriteNode
     private let open: SKSpriteNode
-    private let lock = SKLabelNode(fontNamed: "AvenirNext-DemiBold")
+    private let lock = outlinedLabel("GUARDED", size: 13, color: 0xffdc82)
 
     init(art: GameArt) {
         closed = SKSpriteNode(texture: art.texture(named: "chest_closed"))
@@ -421,9 +415,6 @@ private final class ChestNode {
             sprite.position.y = -2
             root.addChild(sprite)
         }
-        lock.text = "GUARDED"
-        lock.fontSize = 13
-        lock.fontColor = UIColor(hex: 0xf5cd85)
         lock.position.y = 47
         root.addChild(lock)
     }
@@ -441,22 +432,63 @@ private final class FighterNode {
     let root = SKNode()
     private let sprite = SKSpriteNode()
     private let fallback = SKShapeNode(rect: CGRect(x: -14, y: 0, width: 28, height: 47), cornerRadius: 5)
-    private let bar = SKSpriteNode(color: UIColor(hex: 0x212331), size: CGSize(width: 48, height: 4))
-    private let health = SKSpriteNode(color: UIColor(hex: 0xf1c17d), size: CGSize(width: 46, height: 2))
-    private let tell = SKLabelNode(fontNamed: "AvenirNext-Heavy")
+    private let bar = SKSpriteNode(color: .black, size: .zero)
+    private let health = SKSpriteNode(color: .clear, size: .zero)
+    private let cooldownTrack = SKSpriteNode(color: .clear, size: .zero)
+    private let cooldownFill = SKSpriteNode(color: .clear, size: .zero)
+    private let tell = outlinedLabel("!", size: 24, color: 0xffdc82)
+    private let eliteLabel = outlinedLabel("ELITE", size: 13, color: 0xffc850)
+    private let tierPips = SKNode()
     private let knight: Bool
-    init(knight: Bool, elite: Bool) {
+    private let barWidth: CGFloat
+    private let cooldownWidth: CGFloat
+
+    init(knight: Bool, elite: Bool, tier: Int) {
         self.knight = knight
-        health.color = elite ? UIColor(hex: 0xf1c17d) : UIColor(hex: 0xc2d5bd)
+        barWidth = elite ? 80 : 56
+        cooldownWidth = knight ? 46 : barWidth
+        let colors: [UInt32] = [0x78aaff, 0x78ffa0, 0xffd25a, 0xff8246, 0x820a12]
+        let shownPips = min(max(tier, 0), colors.count)
+        let tierColor = shownPips > 0 ? colors[shownPips - 1] : 0xffc850
+
+        bar.size = CGSize(width: barWidth + 2, height: 6)
+        let healthWell = SKSpriteNode(color: UIColor(hex: 0x320f0f), size: CGSize(width: barWidth, height: 4))
+        healthWell.zPosition = 1
+        bar.addChild(healthWell)
+        health.color = UIColor(hex: elite ? tierColor : 0x50dc64)
+        health.size = CGSize(width: barWidth, height: 4)
+        health.position.x = -barWidth / 2
+        health.anchorPoint.x = 0
+        health.zPosition = 2
+        bar.addChild(health)
+
+        let trackColor: UInt32 = knight ? 0x464650 : 0x372d3c
+        cooldownTrack.color = UIColor(hex: trackColor)
+        cooldownTrack.size = CGSize(width: cooldownWidth, height: 2)
+        cooldownFill.color = UIColor(hex: knight ? 0xb4d2ff : 0xc864c8)
+        cooldownFill.size = cooldownTrack.size
+        cooldownFill.position.x = -cooldownWidth / 2
+        cooldownFill.anchorPoint.x = 0
+        cooldownFill.zPosition = 1
+        cooldownTrack.addChild(cooldownFill)
+
+        if !knight && !elite {
+            for index in 0..<shownPips {
+                let pip = SKShapeNode(circleOfRadius: 4)
+                pip.fillColor = UIColor(hex: tierColor)
+                pip.strokeColor = .black
+                pip.lineWidth = 2
+                pip.position.x = (CGFloat(index) - CGFloat(shownPips - 1) / 2) * 10
+                tierPips.addChild(pip)
+            }
+        }
+        eliteLabel.isHidden = !elite
         fallback.fillColor = knight ? UIColor(hex: 0xc4c4d3) : UIColor(hex: 0xf0d8a6)
         fallback.strokeColor = .clear
-        health.position.x = -23
-        health.anchorPoint.x = 0
-        tell.text = "!"
-        tell.fontSize = 27
-        tell.fontColor = UIColor(hex: 0xffd493)
-        bar.addChild(health)
-        for child in [fallback, sprite, bar, tell] { root.addChild(child) }
+        fallback.zPosition = 0
+        sprite.zPosition = 0
+        for child in [bar, cooldownTrack, tierPips, tell, eliteLabel] { child.zPosition = 3 }
+        for child in [fallback, sprite, bar, cooldownTrack, tierPips, tell, eliteLabel] { root.addChild(child) }
     }
 
     func draw(_ fighter: Fighter, deathFrame: Int?, art: GameArt) {
@@ -474,11 +506,34 @@ private final class FighterNode {
         fallback.isHidden = !sprite.isHidden
         fallback.alpha = fighter.health == 0 ? 0.35 : 1
         bar.position.y = 40 * CGFloat(placement.scale) + 5
-        tell.position.y = bar.position.y + 8
+        cooldownTrack.position.y = bar.position.y + 8
+        tierPips.position.y = bar.position.y + 15
+        eliteLabel.position.y = bar.position.y + 14
+        tell.position.y = bar.position.y + (fighter.isElite ? 29 : 21)
         bar.isHidden = knight || fighter.health == 0
-        health.size.width = 46 * CGFloat(fighter.health) / CGFloat(fighter.maxHealth)
+        health.size.width = barWidth * CGFloat(fighter.health) / CGFloat(fighter.maxHealth)
+        cooldownTrack.isHidden = fighter.health == 0 || fighter.cooldownTicks == 0
+        cooldownFill.size.width = cooldownWidth * CGFloat(fighter.cooldownTicks) / CGFloat(fighter.cooldownMax)
+        tierPips.isHidden = fighter.health == 0
+        eliteLabel.isHidden = !fighter.isElite || fighter.health == 0
         tell.isHidden = knight || fighter.action != .windup
     }
+}
+
+@MainActor
+private func outlinedLabel(_ text: String, size: CGFloat, color: UInt32) -> SKNode {
+    let node = SKNode()
+    for offset in [CGPoint(x: -1, y: 0), CGPoint(x: 1, y: 0), CGPoint(x: 0, y: -1),
+                   CGPoint(x: 0, y: 1), .zero] {
+        let label = SKLabelNode(fontNamed: MarchStyle.fontName)
+        label.text = text
+        label.fontSize = size
+        label.position = offset
+        label.fontColor = offset == .zero ? UIColor(hex: color) : .black
+        label.zPosition = offset == .zero ? 1 : 0
+        node.addChild(label)
+    }
+    return node
 }
 
 private extension UIColor {
