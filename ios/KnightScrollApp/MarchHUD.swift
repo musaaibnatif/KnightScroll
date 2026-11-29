@@ -193,5 +193,6 @@ private struct BuffTile: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(buff.kind.rawValue.capitalized)
         .accessibilityValue("\(buff.seconds) seconds left")
+        .accessibilityIdentifier("hud-buff-" + buff.kind.rawValue)
     }
 }

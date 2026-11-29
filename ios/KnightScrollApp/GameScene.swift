@@ -82,6 +82,7 @@ final class GameScene: SKScene {
         session = GameSession(seed: seed, order: order, frames: art.frames)
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-ui-test-supplies") { session.prepareForUITestSupplies() }
         let lowVitality = arguments.contains("-ui-test-duel")
         if !preparedTestDuel && (lowVitality || arguments.contains("-ui-test-combat")) {
             session.prepareForUITestDuel(lowVitality: lowVitality)

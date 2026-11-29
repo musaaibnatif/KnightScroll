@@ -405,6 +405,12 @@ public struct GameSession {
     }
 
     #if DEBUG
+    public mutating func prepareForUITestSupplies() {
+        player.health = 55
+        pickups.append(PickupSpawn(id: nextDropID, x: player.x, kind: .speed))
+        nextDropID -= 1
+    }
+
     public mutating func prepareForUITestDuel(lowVitality: Bool) {
         guard let guardFighter = enemies.first(where: { $0.id == 0 }) else { return }
         player.x = guardFighter.x - (lowVitality ? 30 : 85)

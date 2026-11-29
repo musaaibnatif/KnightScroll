@@ -8,10 +8,15 @@ final class KnightScrollUITests: XCTestCase {
 
     func testStartPauseResumeAndEnd() {
         let app = XCUIApplication()
+        app.launchArguments = ["-ui-test-supplies"]
         app.launch()
         XCTAssertTrue(app.staticTexts["Endless March"].exists)
         attachScreenshot("Endless March — title", app: app)
         app.buttons["start-run"].tap()
+        let hud = app.descendants(matching: .any)
+        XCTAssertTrue(hud["hud-buff-speed"].firstMatch.waitForExistence(timeout: 3))
+        XCTAssertEqual(hud["hud-vitality"].firstMatch.value as? String, "55 / 100")
+        attachScreenshot("Endless March — vitality and Speed", app: app)
         app.buttons["pause"].tap()
         XCTAssertTrue(app.staticTexts["Paused"].exists)
         attachScreenshot("Endless March — paused", app: app)

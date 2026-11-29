@@ -54,6 +54,9 @@ private final class KeyFace: UIControl {
     private let name = UILabel()
     private var engaged = false
     private var ready = true
+    private static let panel = UIImage(named: "IronPanel")?.resizableImage(
+        withCapInsets: UIEdgeInsets(top: 18, left: 18, bottom: 18, right: 18), resizingMode: .stretch
+    )
 
     init(_ key: Key) {
         self.key = key
@@ -68,6 +71,7 @@ private final class KeyFace: UIControl {
         if key.direction != 0 { accessibilityHint = "Activate to start or stop moving." }
         isOpaque = false
         backgroundColor = .clear
+        contentMode = .redraw
         name.text = key.label.uppercased()
         name.font = MarchStyle.uiFont(12)
         name.textAlignment = .center
@@ -100,28 +104,20 @@ private final class KeyFace: UIControl {
 
     override func draw(_ rect: CGRect) {
         guard let context = UIGraphicsGetCurrentContext(), bounds.width >= 20, bounds.height >= 20 else { return }
-        context.setFillColor(Self.color(0x18161e).cgColor)
-        context.fill(bounds)
-        context.setStrokeColor(Self.color(0x26222c).cgColor)
-        context.stroke(bounds.insetBy(dx: 1, dy: 1), width: 2)
-        let well = bounds.insetBy(dx: 4, dy: 4)
-        context.setFillColor(Self.color(engaged ? 0x3c241a : 0x08060a).cgColor)
-        context.fill(well)
-        let gilt = engaged || (key == .strike && ready) ? UInt32(0xdcae58) : 0x826028
-        context.setStrokeColor(Self.color(gilt).cgColor)
-        context.stroke(well, width: 1)
-
-        for x in [well.minX, well.maxX] {
-            for y in [well.minY, well.maxY] {
-                let dx: CGFloat = x < well.midX ? 1 : -1
-                let dy: CGFloat = y < well.midY ? 1 : -1
-                context.move(to: CGPoint(x: x + dx * 8, y: y))
-                context.addLine(to: CGPoint(x: x, y: y))
-                context.addLine(to: CGPoint(x: x, y: y + dy * 8))
-                context.strokePath()
-                context.setFillColor(Self.color(0xc83c32).cgColor)
-                context.fill(CGRect(x: x - 1, y: y - 1, width: 2, height: 2))
-            }
+        if let panel = Self.panel {
+            context.interpolationQuality = .none
+            panel.draw(in: bounds)
+        } else {
+            context.setFillColor(Self.color(0x18161e).cgColor)
+            context.fill(bounds)
+        }
+        if engaged {
+            context.setFillColor(Self.color(0x3c241a).withAlphaComponent(0.7).cgColor)
+            context.fill(bounds.insetBy(dx: 9, dy: 9))
+        }
+        if engaged || (key == .strike && ready) {
+            context.setStrokeColor(Self.color(0xdcae58).cgColor)
+            context.stroke(bounds.insetBy(dx: 8, dy: 8), width: 1)
         }
     }
 
