@@ -39,7 +39,6 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
     private var impressionRecorded = false
 
     override init() {
-        let info = Bundle.main.infoDictionary ?? [:]
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-ui-test-reward-success") { fixture = .success }
@@ -50,6 +49,7 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
             "ca-app-pub-3940256099942544/1712485313"
         #else
         fixture = nil
+        let info = Bundle.main.infoDictionary ?? [:]
         let app = info["GADApplicationIdentifier"] as? String ?? ""
         let unit = info["KnightScrollRewardedUnitID"] as? String ?? ""
         let demoPublisher = "ca-app-pub-3940256099942544"
@@ -92,9 +92,9 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
             let version = generation
             form.present(from: controller) { [weak self] error in
                 Task { @MainActor in
-                    guard let self, generation == version else { return }
-                    checkingConsent = false
-                    finishConsent(error)
+                    guard let self, self.generation == version else { return }
+                    self.checkingConsent = false
+                    self.finishConsent(error)
                 }
             }
         } else if !consentComplete {
@@ -105,27 +105,27 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
     }
 
     private func requestConsent() {
-        guard Self.presenter() != nil else { scheduleRetry(); return }
-        checkingConsent = true
-        let version = generation
+        guard Self.presenter() != nil else { self.scheduleRetry(); return }
+        self.checkingConsent = true
+        let version = self.generation
         ConsentInformation.shared.requestConsentInfoUpdate(with: RequestParameters()) { [weak self] error in
             Task { @MainActor in
-                guard let self, generation == version else { return }
-                privacyOptionsRequired = ConsentInformation.shared.privacyOptionsRequirementStatus == .required
+                guard let self, self.generation == version else { return }
+                self.privacyOptionsRequired = ConsentInformation.shared.privacyOptionsRequirementStatus == .required
                 if error != nil || ConsentInformation.shared.consentStatus != .required {
-                    checkingConsent = false
-                    finishConsent(error)
+                    self.checkingConsent = false
+                    self.finishConsent(error)
                     return
                 }
                 // Loading a form may take long enough for the player to start a march.
                 // Check title eligibility again immediately before presenting the loaded form.
                 ConsentForm.load { [weak self] form, error in
                     Task { @MainActor in
-                        guard let self, generation == version else { return }
-                        checkingConsent = false
-                        guard let form, error == nil else { scheduleRetry(); return }
-                        pendingForm = form
-                        advance()
+                        guard let self, self.generation == version else { return }
+                        self.checkingConsent = false
+                        guard let form, error == nil else { self.scheduleRetry(); return }
+                        self.pendingForm = form
+                        self.advance()
                     }
                 }
             }

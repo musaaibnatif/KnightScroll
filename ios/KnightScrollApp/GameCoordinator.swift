@@ -3,6 +3,7 @@ import Foundation
 import KnightScrollCore
 import SpriteKit
 import SwiftUI
+import UIKit
 
 enum GamePhase {
     case title, playing, paused, result
@@ -355,7 +356,6 @@ final class GameCoordinator: ObservableObject {
         guard !adBusy, phase == .title else { return }
         adMetrics.erase()
         titleOpportunityInitialized = false
-        if adsEnabled { enableAdChoices() }
     }
 
     private func saveBests() {

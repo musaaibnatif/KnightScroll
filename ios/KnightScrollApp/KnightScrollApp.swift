@@ -96,6 +96,7 @@ private struct GameScreen: View {
                         .padding(.horizontal, 20).padding(.vertical, 18)
                         .background { MarchPanel() }
                     }
+                    .onAppear { game.enableAdChoices() }
                 }
             case .playing:
                 MarchHUD(game: game)
@@ -346,7 +347,7 @@ private struct PlaytestSettings: View {
 
     @ViewBuilder private var adSettings: some View {
         Text("Rewarded ads").foregroundStyle(MarchStyle.gilt).accessibilityAddTraits(.isHeader)
-        Text("Google may use contextual and device information to serve ads. KnightScroll does not send game stats to Google for targeting.")
+        Text("KnightScroll requests non-personalized ads. Google may choose an ad using the app you are playing, your language, device information and the general region inferred from your IP address. Your scores, health and playtest results stay out of ad targeting.")
             .font(MarchStyle.font(12, relativeTo: .footnote)).foregroundStyle(MarchStyle.dim)
         Button("Google Mobile Ads data use") { openURL(Self.sdkDisclosure) }.buttonStyle(MenuAction())
         if let policy = game.privacyPolicyURL {
