@@ -17,7 +17,7 @@ permissions:
 jobs:
   tests:
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Test game rules
@@ -54,7 +54,15 @@ jobs:
           xcodebuild test-without-building -project ios/KnightScroll.xcodeproj -scheme KnightScroll \
             -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}' \
             -derivedDataPath DerivedData -parallel-testing-enabled NO \
+            -skip-testing:KnightScrollUITests/GoogleDemoSmokeTests \
             -resultBundlePath KnightScrollTests.xcresult
+      - name: Verify Google sample rewarded ad on the simulator
+        run: |
+          xcodebuild test-without-building -project ios/KnightScroll.xcodeproj -scheme KnightScroll \
+            -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}' \
+            -derivedDataPath DerivedData -parallel-testing-enabled NO \
+            -only-testing:KnightScrollUITests/GoogleDemoSmokeTests \
+            -resultBundlePath GoogleDemo.xcresult
       - name: Build the Release app for iOS devices
         run: |
           xcodebuild -quiet build -project ios/KnightScroll.xcodeproj -scheme KnightScroll \
@@ -71,5 +79,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: KnightScrollTests
-          path: KnightScrollTests.xcresult
+          path: |
+            KnightScrollTests.xcresult
+            GoogleDemo.xcresult
           if-no-files-found: ignore
