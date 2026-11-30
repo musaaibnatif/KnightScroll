@@ -12,6 +12,8 @@ March measures your furthest advance in metres. Valor comes from kills, and Vita
 
 Use Product → Test in Xcode for the iOS interaction tests. Run `swift test --package-path ios` from the repository root to test the simulation on macOS or Linux. GitHub Actions also builds the Release device target and packages the simulator app.
 
+Debug uses Google's rewarded test ads. To enable live ads in a Release archive, configure the publisher's IDs, consent messages and reporting channel. [AdMob and App Store setup](AD_SETUP.md)
+
 ## How the endless road works
 
 Each 1,500-point section extends the same ground line. The introduction teaches a duel, a cleave opportunity, an elite, a guarded chest, and a recovery pickup. Later cycles mix those encounters with patrols. Difficulty rises every 200 m up to tier five. A seed reproduces the road, and repeating the same inputs also reproduces the combat rolls.

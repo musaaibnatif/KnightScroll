@@ -116,16 +116,40 @@ final class GameSessionTests: XCTestCase {
         var standard = try game(seed: 606)
         standard.player.x = 480
         var shield = standard
+        var startingShield = standard
+        XCTAssertTrue(startingShield.equipStartingShield())
         shield.pickups.append(PickupSpawn(id: -10, x: 480, kind: .shield))
         for _ in 0..<180 {
             standard.step(GameInput())
             shield.step(GameInput())
+            startingShield.step(GameInput())
             if let damage = hits(standard.events, target: -1).first {
                 XCTAssertEqual(hits(shield.events, target: -1), [damage / 2])
+                XCTAssertEqual(hits(startingShield.events, target: -1), [damage / 2])
                 return
             }
         }
         XCTFail("The first skeleton never struck the stationary knight")
+    }
+
+    func testStartingShieldRequiresANewRunAndExpiresAfter600ActiveTicks() throws {
+        var session = try game()
+        XCTAssertNil(session.buffTicks[.shield])
+        XCTAssertTrue(session.equipStartingShield())
+        XCTAssertFalse(session.equipStartingShield())
+        XCTAssertEqual(session.buffTicks[.shield], 600)
+        XCTAssertEqual(session.tick, 0)
+        for _ in 0..<599 { session.step(GameInput()) }
+        XCTAssertEqual(session.buffTicks[.shield], 1)
+        session.step(GameInput())
+        XCTAssertNil(session.buffTicks[.shield])
+        XCTAssertFalse(session.equipStartingShield())
+        XCTAssertNil(session.buffTicks[.shield])
+
+        var ordinaryRun = try game()
+        ordinaryRun.step(GameInput())
+        XCTAssertFalse(ordinaryRun.equipStartingShield())
+        XCTAssertTrue(ordinaryRun.buffTicks.isEmpty)
     }
 
     func testEliteBlocksOnBothSidesAndSpeedPassRegistersOnce() throws {
@@ -216,6 +240,113 @@ final class GameSessionTests: XCTestCase {
         defeated.step(GameInput(move: 1, attack: true))
         XCTAssertEqual(tick, defeated.tick)
         XCTAssertTrue(defeated.events.isEmpty)
+    }
+
+    func testRevivePreservesMarchLootAndCompletedFeatsAfterALethalStrike() throws {
+        var session = try game()
+        let startingPlayer = session.player
+        XCTAssertFalse(session.revive())
+        XCTAssertEqual(session.player, startingPlayer)
+        XCTAssertFalse(session.hasRevived)
+
+        session.player.x = 450
+        session.enemies[0].health = 1
+        var second = Fighter(id: 91, x: 525)
+        second.health = 1
+        session.enemies.append(second)
+        session.chests.append(MarchChest(ChestSpawn(id: 78, x: 455, guardID: 0)))
+        session.pickups.append(PickupSpawn(id: 80, x: 450, kind: .speed))
+        var earnedCleave = false
+        for _ in 0..<12 {
+            session.step(GameInput(attack: true))
+            if session.events.contains(.cleave) { earnedCleave = true }
+        }
+        XCTAssertTrue(earnedCleave)
+        XCTAssertTrue(session.firstEncounterCompleted)
+        XCTAssertEqual(session.kills, 2)
+        XCTAssertTrue(session.chests[0].isOpen)
+
+        session.enemies.append(Fighter(id: 92, x: 490, isElite: true))
+        session.player.health = 1
+        for _ in 0..<180 {
+            let enemy = session.enemies.last!
+            session.step(GameInput(jump: enemy.action == .windup && enemy.visualFrame == 6))
+            if session.endReason != nil { break }
+        }
+        XCTAssertEqual(session.endReason, .defeated)
+        XCTAssertTrue(session.defeatedByElite)
+        XCTAssertGreaterThan(session.player.y, 0)
+        XCTAssertFalse(hits(session.events, target: -1).isEmpty)
+        let x = session.player.x, distance = session.distance, tick = session.tick
+        let score = session.score, kills = session.kills
+        let chests = session.chests, buffs = session.buffTicks, pickups = session.pickups
+        let enemyIDs = session.enemies.map(\.id)
+        let health = session.enemies.map(\.health)
+        XCTAssertTrue(session.revive())
+        XCTAssertTrue(session.hasRevived)
+        XCTAssertNil(session.endReason)
+        XCTAssertFalse(session.defeatedByElite)
+        XCTAssertTrue(session.events.isEmpty)
+        XCTAssertTrue(session.firstEncounterCompleted)
+        XCTAssertEqual(session.tick, tick)
+        XCTAssertEqual(session.player.x, x)
+        XCTAssertEqual(session.player.y, 0)
+        XCTAssertTrue(session.player.grounded)
+        XCTAssertEqual(session.player.health, 50)
+        XCTAssertEqual(session.player.action, .idle)
+        XCTAssertEqual(session.player.visualFrame, 0)
+        XCTAssertEqual(session.distance, distance)
+        XCTAssertEqual(session.kills, kills)
+        XCTAssertEqual(session.score, score)
+        XCTAssertEqual(session.chests, chests)
+        XCTAssertEqual(session.buffTicks, buffs)
+        XCTAssertEqual(session.pickups, pickups)
+        XCTAssertEqual(session.enemies.map(\.id), enemyIDs)
+        XCTAssertEqual(session.enemies.map(\.health), health)
+        XCTAssertEqual(session.enemies.last?.action, .idle)
+        XCTAssertEqual(session.enemies.last?.cooldownTicks, session.enemies.last?.cooldownMax)
+        XCTAssertFalse(session.revive())
+        session.step(GameInput(jump: true))
+        XCTAssertGreaterThan(session.player.y, 0)
+        XCTAssertTrue(session.events.isEmpty)
+    }
+
+    func testReviveProtectsExactly120ActiveTicksAndRejectsASecondDefeat() throws {
+        var session = try game()
+        session.player.x = 480
+        session.player.health = 1
+        for _ in 0..<180 where session.endReason == nil { session.step(GameInput()) }
+        XCTAssertEqual(session.endReason, .defeated)
+        XCTAssertTrue(session.revive())
+        for elapsed in 1...121 {
+            // Start two real attack animations exactly one tick apart. Their frame 7
+            // impacts land on the last protected tick and the first vulnerable tick.
+            if elapsed == 82 || elapsed == 83 {
+                var attacker = Fighter(id: elapsed, x: session.player.x + 30)
+                attacker.noticed = true
+                session.enemies.append(attacker)
+            }
+            session.step(GameInput())
+            if elapsed <= 120 {
+                XCTAssertEqual(session.player.health, 50)
+                XCTAssertTrue(hits(session.events, target: -1).isEmpty)
+            }
+            if elapsed == 120 || elapsed == 121 {
+                let attacker = try XCTUnwrap(session.enemies.first { $0.id == elapsed - 38 })
+                XCTAssertEqual(attacker.visualFrame, 7)
+                XCTAssertTrue(attacker.swingTargets.contains(-1))
+            }
+        }
+        XCTAssertLessThan(session.player.health, 50)
+        XCTAssertEqual(hits(session.events, target: -1).count, 1)
+        for _ in 0..<2_000 where session.endReason == nil { session.step(GameInput()) }
+        XCTAssertEqual(session.endReason, .defeated)
+        let tick = session.tick
+        XCTAssertFalse(session.revive())
+        XCTAssertEqual(session.player.health, 0)
+        XCTAssertEqual(session.endReason, .defeated)
+        session.step(GameInput(move: 1, attack: true))
+        XCTAssertEqual(session.tick, tick)
     }
 
     func testJumpReturnsToContinuousGroundAndReplayIsDeterministic() throws {

@@ -7,9 +7,7 @@ final class KnightScrollUITests: XCTestCase {
     }
 
     func testStartPauseResumeAndEnd() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-ui-test-supplies"]
-        app.launch()
+        let app = launch(["-ui-test-supplies"])
         XCTAssertTrue(app.staticTexts["Endless March"].exists)
         attachScreenshot("Endless March — title", app: app)
         app.buttons["start-run"].tap()
@@ -28,8 +26,7 @@ final class KnightScrollUITests: XCTestCase {
     }
 
     func testBackgroundPausesUntilExplicitResume() {
-        let app = XCUIApplication()
-        app.launch()
+        let app = launch()
         app.buttons["start-run"].tap()
         XCUIDevice.shared.press(.home)
         app.activate()
@@ -39,9 +36,7 @@ final class KnightScrollUITests: XCTestCase {
     }
 
     func testHeldMovementAdvancesMarch() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-ui-test-font"]
-        app.launch()
+        let app = launch(["-ui-test-font"])
         app.buttons["start-run"].tap()
         let right = app.buttons["control-right"]
         XCTAssertTrue(right.waitForExistence(timeout: 5))
@@ -62,9 +57,7 @@ final class KnightScrollUITests: XCTestCase {
     }
 
     func testHeldStrikeEarnsValorThroughTheTouchControls() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-ui-test-combat"]
-        app.launch()
+        let app = launch(["-ui-test-combat"])
         app.buttons["start-run"].tap()
         let strike = app.buttons["control-strike"]
         XCTAssertTrue(strike.waitForExistence(timeout: 5))
@@ -78,9 +71,7 @@ final class KnightScrollUITests: XCTestCase {
     }
 
     func testDefeatOffersInstantRetry() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-ui-test-duel"]
-        app.launch()
+        let app = launch(["-ui-test-duel"])
         app.buttons["start-run"].tap()
         XCTAssertTrue(app.buttons["pause"].waitForExistence(timeout: 3))
         let retry = app.buttons["Retry same route"]
@@ -90,6 +81,67 @@ final class KnightScrollUITests: XCTestCase {
         attachScreenshot("Endless March — result", app: app)
         retry.tap()
         XCTAssertTrue(app.buttons["pause"].waitForExistence(timeout: 3))
+    }
+
+    func testRewardedReviveRestoresVitality() {
+        let app = launch(["-ui-test-duel", "-ui-test-reward-success"], disableAds: false)
+        app.buttons["start-run"].tap()
+        let retry = app.buttons["Retry same route"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 24))
+        XCTAssertTrue(retry.isHittable)
+        let revive = app.buttons["reward-revive"]
+        XCTAssertTrue(revive.waitForExistence(timeout: 3))
+        revive.tap()
+        XCTAssertTrue(app.buttons["pause"].waitForExistence(timeout: 3))
+        let vitality = app.descendants(matching: .any)["hud-vitality"].firstMatch
+        XCTAssertEqual(vitality.value as? String, "50 / 100")
+    }
+
+    func testClosingRewardedAdLeavesFreeRetryAvailable() {
+        let app = launch(["-ui-test-duel", "-ui-test-reward-cancel"], disableAds: false)
+        app.buttons["start-run"].tap()
+        let revive = app.buttons["reward-revive"]
+        XCTAssertTrue(revive.waitForExistence(timeout: 24))
+        revive.tap()
+        let notice = app.staticTexts["ad-notice"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 3))
+        XCTAssertEqual(notice.label, "Ad closed. No reward earned.")
+        XCTAssertFalse(app.buttons["pause"].exists)
+        let retry = app.buttons["Retry same route"]
+        XCTAssertTrue(retry.isHittable)
+        retry.tap()
+        XCTAssertTrue(app.buttons["pause"].waitForExistence(timeout: 3))
+    }
+
+    func testSupplyAdStartsMarchWithShield() {
+        let app = launch(["-ui-test-reward-success"], disableAds: false)
+        let supplies = app.buttons["reward-supplies"]
+        XCTAssertTrue(supplies.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["start-run"].isHittable)
+        supplies.tap()
+        let shield = app.descendants(matching: .any)["hud-buff-shield"].firstMatch
+        XCTAssertTrue(shield.waitForExistence(timeout: 3))
+    }
+
+    func testReportingRemainsAvailableWithoutAnAdResponseID() {
+        let app = launch(["-ui-test-reward-cancel"], disableAds: false)
+        let supplies = app.buttons["reward-supplies"]
+        XCTAssertTrue(supplies.waitForExistence(timeout: 3))
+        supplies.tap()
+        XCTAssertTrue(app.staticTexts["ad-notice"].waitForExistence(timeout: 3))
+        app.buttons["Settings"].tap()
+        let report = app.buttons["report-ad"]
+        for _ in 0..<3 where !report.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        XCTAssertTrue(report.isHittable)
+        XCTAssertTrue(app.staticTexts["last-ad-time"].exists)
+        XCTAssertFalse(app.buttons["copy-ad-response-id"].exists)
+    }
+
+    private func launch(_ arguments: [String] = [], disableAds: Bool = true) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = disableAds ? arguments + ["-ui-test-disable-ads"] : arguments
+        app.launch()
+        return app
     }
 
     private func attachScreenshot(_ name: String, app: XCUIApplication) {
@@ -102,8 +154,7 @@ final class KnightScrollUITests: XCTestCase {
     }
 
     func testPlaytestSettingsAreReachable() {
-        let app = XCUIApplication()
-        app.launch()
+        let app = launch()
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.staticTexts["Local playtest"].exists || app.buttons["Join playtest"].exists || app.buttons["Export playtest report"].exists)
         app.buttons["Done"].tap()

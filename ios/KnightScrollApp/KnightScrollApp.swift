@@ -84,6 +84,14 @@ private struct GameScreen: View {
                                     .accessibilityIdentifier("start-run")
                                 Button("Settings") { showSettings = true }.buttonStyle(MenuAction())
                             }
+                            if game.canWatchSupplies {
+                                Button("Watch ad · Start with 10s Shield") { game.watchSupplies() }
+                                    .buttonStyle(MenuAction())
+                                    .disabled(game.adBusy)
+                                    .accessibilityIdentifier("reward-supplies")
+                                    .onAppear { game.sawAdOffer(.supplies) }
+                            }
+                            adNotice
                         }
                         .padding(.horizontal, 20).padding(.vertical, 18)
                         .background { MarchPanel() }
@@ -114,6 +122,15 @@ private struct GameScreen: View {
                             .accessibilityAddTraits(.isHeader)
                         if let reason = game.run.defeat { Text(reason).foregroundStyle(MarchStyle.dim) }
                         resultCard
+                        if game.canWatchRevive {
+                            Button("Watch ad · Revive with 50 Vitality") { game.watchRevive() }
+                                .buttonStyle(MenuAction())
+                                .disabled(game.adBusy)
+                                .accessibilityIdentifier("reward-revive")
+                                .accessibilityHint("Available once per march.")
+                                .onAppear { game.sawAdOffer(.revive) }
+                        }
+                        adNotice
                         if game.improvedBest { Text("NEW PERSONAL BEST").foregroundStyle(MarchStyle.bright) }
                         bests
                         if let title = game.featTitle { feat(title) }
@@ -135,7 +152,16 @@ private struct GameScreen: View {
         .tint(MarchStyle.bright)
         .preferredColorScheme(.dark)
         .statusBarHidden()
+        .onAppear { game.enableAdChoices() }
         .onChange(of: scenePhase) { _, next in game.handle(next) }
+    }
+
+    @ViewBuilder private var adNotice: some View {
+        if let notice = game.adNotice {
+            Text(notice).font(MarchStyle.font(12, relativeTo: .footnote))
+                .foregroundStyle(MarchStyle.dim)
+                .accessibilityIdentifier("ad-notice")
+        }
     }
 
     private var resultCard: some View {
@@ -249,6 +275,7 @@ private struct ReportFile: FileDocument {
 private struct PlaytestSettings: View {
     @ObservedObject var game: GameCoordinator
     let dismiss: () -> Void
+    @Environment(\.openURL) private var openURL
     @State private var selectedStudy: PlaytestStudy = .routeOrder
     @State private var report: ReportFile?
     @State private var reportName = "KnightScroll-playtest"
@@ -256,6 +283,10 @@ private struct PlaytestSettings: View {
     @State private var showExportError = false
     @State private var confirmWithdraw = false
     @State private var confirmLegacyErase = false
+    @State private var confirmAdErase = false
+    @State private var copiedAdID: String?
+
+    private static let sdkDisclosure = URL(string: "https://developers.google.com/admob/ios/privacy/data-disclosure")!
 
     var body: some View {
         VStack(spacing: 0) {
@@ -285,6 +316,8 @@ private struct PlaytestSettings: View {
                         Button("Export previous report") { export(legacy: true) }.buttonStyle(MenuAction())
                         Button("Erase previous report") { confirmLegacyErase = true }.buttonStyle(MenuAction())
                     }
+                    Divider().background(MarchStyle.deep).padding(.vertical, 3)
+                    adSettings
                 }
                 .frame(maxWidth: 440)
                 .padding(16)
@@ -306,6 +339,53 @@ private struct PlaytestSettings: View {
         .confirmationDialog("Erase the previous playtest report?", isPresented: $confirmLegacyErase, titleVisibility: .visible) {
             Button("Erase previous report", role: .destructive) { game.eraseLegacyReport() }
         }
+        .confirmationDialog("Erase ad counters?", isPresented: $confirmAdErase, titleVisibility: .visible) {
+            Button("Erase ad counters", role: .destructive) { game.eraseAdReport() }
+        }
+    }
+
+    @ViewBuilder private var adSettings: some View {
+        Text("Rewarded ads").foregroundStyle(MarchStyle.gilt).accessibilityAddTraits(.isHeader)
+        Text("Google may use contextual and device information to serve ads. KnightScroll does not send game stats to Google for targeting.")
+            .font(MarchStyle.font(12, relativeTo: .footnote)).foregroundStyle(MarchStyle.dim)
+        Button("Google Mobile Ads data use") { openURL(Self.sdkDisclosure) }.buttonStyle(MenuAction())
+        if let policy = game.privacyPolicyURL {
+            Button("Privacy policy") { openURL(policy) }.buttonStyle(MenuAction())
+        }
+        if game.privacyOptionsRequired {
+            Button("Ad choices") { game.showAdPrivacyOptions() }
+                .buttonStyle(MenuAction()).disabled(game.adBusy)
+        }
+        if let destination = adReportDestination {
+            if let date = game.lastAdDate {
+                Text("Last ad shown \(date.formatted(date: .abbreviated, time: .shortened))")
+                    .font(MarchStyle.font(12, relativeTo: .footnote)).foregroundStyle(MarchStyle.dim)
+                    .accessibilityIdentifier("last-ad-time")
+            }
+            if let responseID = game.lastAdResponseID {
+                Button(copiedAdID == responseID ? "Response ID copied" : "Copy ad response ID") {
+                    UIPasteboard.general.string = responseID
+                    copiedAdID = responseID
+                }
+                .buttonStyle(MenuAction())
+                .accessibilityIdentifier("copy-ad-response-id")
+            }
+            Button("Report an inappropriate ad") { openURL(destination) }
+                .buttonStyle(MenuAction()).accessibilityIdentifier("report-ad")
+                .accessibilityHint("Opens your browser.")
+        }
+        Text("Ad counters stay on this device unless you export a report.")
+            .font(MarchStyle.font(12, relativeTo: .footnote)).foregroundStyle(MarchStyle.dim)
+        Button("Export ad counters") { exportAdReport() }.buttonStyle(MenuAction())
+        Button("Erase ad counters") { confirmAdErase = true }.buttonStyle(MenuAction())
+    }
+
+    private var adReportDestination: URL? {
+        #if DEBUG
+        return game.adReportURL ?? URL(string: "https://support.google.com/ads/troubleshooter/4578507")
+        #else
+        return game.adReportURL
+        #endif
     }
 
     private func studyName(_ study: PlaytestStudy) -> String {
@@ -321,6 +401,14 @@ private struct PlaytestSettings: View {
             guard let json else { showExportError = true; return }
             report = ReportFile(json)
             reportName = legacy ? "KnightScroll-previous-playtest" : "KnightScroll-Endless-March"
+            exporting = true
+        } catch { showExportError = true }
+    }
+
+    private func exportAdReport() {
+        do {
+            report = ReportFile(try game.exportAdReport())
+            reportName = "KnightScroll-rewarded-ads"
             exporting = true
         } catch { showExportError = true }
     }

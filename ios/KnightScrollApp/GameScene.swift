@@ -78,7 +78,10 @@ final class GameScene: SKScene {
         frameCamera(reset: true)
     }
 
-    func start(seed: UInt64, order: EncounterOrder) {
+    var hasRevived: Bool { session.hasRevived }
+
+    @discardableResult
+    func start(seed: UInt64, order: EncounterOrder, withShield: Bool = false) -> Bool {
         session = GameSession(seed: seed, order: order, frames: art.frames)
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
@@ -89,6 +92,7 @@ final class GameScene: SKScene {
             preparedTestDuel = true
         }
         #endif
+        let grantedShield = withShield && session.equipStartingShield()
         previousStatus = nil
         hitStopTicks = 0
         defeatTicks = 0
@@ -104,6 +108,18 @@ final class GameScene: SKScene {
         frameCamera(reset: true)
         drawSession()
         publishStatus()
+        return grantedShield
+    }
+
+    func revive() -> Bool {
+        guard session.revive() else { return false }
+        defeatTicks = 0
+        hitStopTicks = 0
+        effects.removeAllChildren()
+        setPaused(false)
+        drawSession()
+        publishStatus()
+        return true
     }
 
     func setPaused(_ paused: Bool) {

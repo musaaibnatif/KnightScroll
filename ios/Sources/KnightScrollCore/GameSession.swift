@@ -163,6 +163,7 @@ public struct GameSession {
     public private(set) var firstEncounterCompleted = false
     public private(set) var endReason: EndReason?
     public private(set) var defeatedByElite = false
+    public private(set) var hasRevived = false
     public var strikeHint: Bool {
         guard firstEncounterStarted, !firstEncounterCompleted, player.canMove, player.cooldownTicks == 0,
               let target = enemies.first(where: { $0.id == 0 && $0.health > 0 }) else { return false }
@@ -178,6 +179,7 @@ public struct GameSession {
     private var sectionIndex = -1
     private var spawnFrontier = -1.0
     private var nextDropID = -1
+    private static let buffDuration = 600
 
     public init(seed: UInt64, order: EncounterOrder = .varied, frames: ActorFrames = .fallback) {
         world = WorldGenerator(seed: seed, order: order)
@@ -185,6 +187,38 @@ public struct GameSession {
         firstSpawnX = world.section(at: 0).enemies.first(where: { $0.id == 0 })?.x
         random = CombatRandom(seed: seed)
         streamWorld()
+    }
+
+    /// Equip the ordinary timed shield before the first tick of a new run.
+    public mutating func equipStartingShield() -> Bool {
+        guard tick == 0, buffTicks[.shield] == nil else { return false }
+        buffTicks[.shield] = Self.buffDuration
+        return true
+    }
+
+    /// Continue this run at the place of defeat. Only the first successful claim has an effect.
+    public mutating func revive() -> Bool {
+        guard endReason == .defeated, !hasRevived else { return false }
+        hasRevived = true
+        endReason = nil
+        defeatedByElite = false
+        events.removeAll(keepingCapacity: true)
+        player.health = 50
+        player.y = 0
+        player.velocityY = 0
+        player.grounded = true
+        player.enter(.idle)
+        player.cooldownTicks = 0
+        player.stunImmunity = 0
+        player.swingTargets.removeAll(keepingCapacity: true)
+        // advance() decrements before collisions, so ticks 1 through 120 are protected.
+        player.invulnerability = 120 + 1
+        for i in enemies.indices where enemies[i].health > 0 && enemies[i].visualPose == .attack {
+            enemies[i].enter(.idle)
+            enemies[i].cooldownTicks = enemies[i].cooldownMax
+            enemies[i].swingTargets.removeAll(keepingCapacity: true)
+        }
+        return true
     }
 
     public mutating func step(_ input: GameInput) {
@@ -384,7 +418,7 @@ public struct GameSession {
             }
         }
         for pickup in pickups where abs(pickup.x - player.x) <= 35 {
-            buffTicks[pickup.kind] = 600
+            buffTicks[pickup.kind] = Self.buffDuration
             events.append(.pickup(kind: pickup.kind, x: pickup.x))
         }
         pickups.removeAll { abs($0.x - player.x) <= 35 }

@@ -4,6 +4,50 @@
 	classes = {};
 	objectVersion = 56;
 	objects = {
+		AB660BD372BA3F22C8A17101 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			sourceTree = "<group>";
+			path = RewardedAds.swift;
+		};
+		AB660BD372BA3F22C8A17102 = {
+			isa = PBXBuildFile;
+			fileRef = AB660BD372BA3F22C8A17101;
+		};
+		AB660BD372BA3F22C8A17103 = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/googleads/swift-package-manager-google-mobile-ads.git";
+			requirement = {
+				kind = exactVersion;
+				version = 13.13.0;
+			};
+		};
+		AB660BD372BA3F22C8A17105 = {
+			isa = XCSwiftPackageProductDependency;
+			package = AB660BD372BA3F22C8A17103;
+			productName = GoogleMobileAds;
+		};
+		AB660BD372BA3F22C8A17107 = {
+			isa = PBXBuildFile;
+			productRef = AB660BD372BA3F22C8A17105;
+		};
+		AB660BD372BA3F22C8A17104 = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/googleads/swift-package-manager-google-user-messaging-platform.git";
+			requirement = {
+				kind = exactVersion;
+				version = 3.1.0;
+			};
+		};
+		AB660BD372BA3F22C8A17106 = {
+			isa = XCSwiftPackageProductDependency;
+			package = AB660BD372BA3F22C8A17104;
+			productName = GoogleUserMessagingPlatform;
+		};
+		AB660BD372BA3F22C8A17108 = {
+			isa = PBXBuildFile;
+			productRef = AB660BD372BA3F22C8A17106;
+		};
 		9D9C2334C0CD0AECDFDFBF1D = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -73,6 +117,7 @@
 				429879918F8A403D8EBAB2C1,
 				FAF096A000CA40C7BAF28682,
 				25C34B309E4348069BC37B16,
+				AB660BD372BA3F22C8A17101,
 				7D0F5A9F5AB4BC230782B945,
 				5B04B2273026590A440D27C9,
 				28DDF1AF7DBB75E111EE13BE,
@@ -163,6 +208,7 @@
 				E17A52D727A146948785528F,
 				4FCABED721C54E498B7609E9,
 				A41AEDFD81F656155FF01411,
+				AB660BD372BA3F22C8A17102,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -175,6 +221,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				E44BFBACFC1B5113AE316ED3,
+				AB660BD372BA3F22C8A17107,
+				AB660BD372BA3F22C8A17108,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -235,6 +283,11 @@
 				MARKETING_VERSION = 1.0;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = KnightScrollApp/Info.plist;
+				KNIGHTSCROLL_ADMOB_APP_ID = "ca-app-pub-3940256099942544~1458002511";
+				KNIGHTSCROLL_REWARDED_UNIT_ID = "";
+				KNIGHTSCROLL_AD_EXPERIMENT = "";
+				KNIGHTSCROLL_AD_REPORT_URL = "";
+				KNIGHTSCROLL_PRIVACY_URL = "";
 				INFOPLIST_KEY_CFBundleDisplayName = KnightScroll;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.games";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -261,6 +314,11 @@
 				MARKETING_VERSION = 1.0;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = KnightScrollApp/Info.plist;
+				KNIGHTSCROLL_ADMOB_APP_ID = "ca-app-pub-3940256099942544~1458002511";
+				KNIGHTSCROLL_REWARDED_UNIT_ID = "";
+				KNIGHTSCROLL_AD_EXPERIMENT = "";
+				KNIGHTSCROLL_AD_REPORT_URL = "";
+				KNIGHTSCROLL_PRIVACY_URL = "";
 				INFOPLIST_KEY_CFBundleDisplayName = KnightScroll;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.games";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -298,6 +356,8 @@
 			name = KnightScroll;
 			packageProductDependencies = (
 				60E262C5E4EFA18325B3550C,
+				AB660BD372BA3F22C8A17105,
+				AB660BD372BA3F22C8A17106,
 			);
 			productName = KnightScroll;
 			productReference = 4E783A9E10D2A8ABA38CD11C;
@@ -450,6 +510,8 @@
 			mainGroup = B28B7AF69320201D1CF206EB;
 			packageReferences = (
 				CF21FADD42EAB8F8303A3895,
+				AB660BD372BA3F22C8A17103,
+				AB660BD372BA3F22C8A17104,
 			);
 			productRefGroup = FBDC4F23F93125BBEEAE800C;
 			projectDirPath = "";
