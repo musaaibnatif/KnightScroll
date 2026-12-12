@@ -3,6 +3,10 @@ import SpriteKit
 import UIKit
 
 struct RunStatus: Equatable {
+    let fire: FireOffer?
+    let practiceComplete: Bool
+    let route: String
+    let detail: String
     let distanceMeters: Int
     let score: Int
     let health: Int
@@ -17,6 +21,24 @@ struct RunStatus: Equatable {
 final class GameScene: SKScene {
     var onUpdate: ((RunStatus) -> Void)?
     var onEvent: ((GameEvent) -> Void)?
+    var onProgress: (([KingdomEvent]) -> Void)?
+
+    private let landmarks = RoadScenery()
+    private let wardrobe = KnightEffects()
+    private var outfit = Outfit()
+    private var rank = 0
+    var showEffects = true
+    var charterWon: Bool { session.journey.charterWon }
+
+    func dress(_ kingdom: Kingdom) {
+        outfit = kingdom.equipped
+        rank = kingdom.moonsteelRank
+    }
+
+    func announce(_ text: String) {
+        showText(text, x: max(worldCamera.position.x - 85, session.player.x),
+                 y: session.player.y + 169, color: 0xffdf92, size: 18)
+    }
 
     private let worldCamera = SKCameraNode()
     private let scenery = SKNode()
@@ -53,6 +75,7 @@ final class GameScene: SKScene {
         addChild(worldCamera)
         addChild(scenery)
         addChild(ground)
+        addChild(landmarks.node)
         addChild(objects)
         addChild(actors)
         addChild(effects)
@@ -81,11 +104,15 @@ final class GameScene: SKScene {
     var hasRevived: Bool { session.hasRevived }
 
     @discardableResult
-    func start(seed: UInt64, order: EncounterOrder, withShield: Bool = false) -> Bool {
-        session = GameSession(seed: seed, order: order, frames: art.frames)
+    func start(seed: UInt64, order: EncounterOrder, withShield: Bool = false, plan: RoadPlan? = nil) -> Bool {
+        session = GameSession(seed: seed, order: order, frames: art.frames, plan: plan)
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("-ui-test-supplies") { session.prepareForUITestSupplies() }
+        if arguments.contains("-ui-test-watchfire") && !preparedTestDuel {
+            session.prepareForUITestWatchfire()
+            preparedTestDuel = true
+        }
         let lowVitality = arguments.contains("-ui-test-duel")
         if !preparedTestDuel && (lowVitality || arguments.contains("-ui-test-combat")) {
             session.prepareForUITestDuel(lowVitality: lowVitality)
@@ -96,6 +123,8 @@ final class GameScene: SKScene {
         previousStatus = nil
         hitStopTicks = 0
         defeatTicks = 0
+        landmarks.reset()
+        wardrobe.reset()
         sectionNodes.removeAll()
         fighterNodes.removeAll()
         chestNodes.removeAll()
@@ -109,6 +138,13 @@ final class GameScene: SKScene {
         drawSession()
         publishStatus()
         return grantedShield
+    }
+
+    func resolveFire(_ technique: Technique?, replacing: Technique?, heal: Bool) -> Bool {
+        guard session.chooseFire(technique, replacing: replacing, heal: heal) else { return false }
+        for event in session.events { show(event) }
+        previousStatus = nil
+        return true
     }
 
     func revive() -> Bool {
@@ -147,6 +183,7 @@ final class GameScene: SKScene {
         let steps = clock.steps(at: currentTime)
         guard steps > 0 else { return }
         for _ in 0..<steps {
+            if session.fire != nil || session.journey.practiceComplete { break }
             if session.endReason != nil {
                 defeatTicks += 1
                 if defeatTicks >= Self.defeatDuration {
@@ -162,10 +199,13 @@ final class GameScene: SKScene {
             session.step(GameInput(move: Double(movement), jump: jumpPressed, attack: strikeHeld || strikePressed))
             strikePressed = false
             jumpPressed = false
+            var rewards: [KingdomEvent] = []
             for event in session.events {
+                if case .progress(let reward) = event { rewards.append(reward) }
                 show(event)
                 onEvent?(event)
             }
+            if !rewards.isEmpty { onProgress?(rewards) }
         }
         frameCamera()
         drawSession()
@@ -185,13 +225,17 @@ final class GameScene: SKScene {
         if reset { x = playerX + width * 0.15 }
         // Keep the camera steady during small retreats and leave room to read incoming threats.
         x = min(max(x, playerX + width * 0.06), playerX + width * 0.22)
-        worldCamera.position = CGPoint(x: max(width / 2, x), y: 194)
+        let targetY: CGFloat = session.plan == nil ? 194 : (session.road.onFerry ? 108 : 149)
+        let centerY = reset || UIAccessibility.isReduceMotionEnabled ? targetY :
+            worldCamera.position.y + (targetY - worldCamera.position.y) * 0.14
+        worldCamera.position = CGPoint(x: max(width / 2, x), y: centerY)
         for layer in layers {
             layer.layout(centerX: worldCamera.position.x, width: width, bottom: worldCamera.position.y - 280)
         }
     }
 
     private func drawSession() {
+        landmarks.draw(session, art: art)
         let sections = Set(session.sections.map(\.index))
         for index in Array(sectionNodes.keys) where !sections.contains(index) {
             sectionNodes.removeValue(forKey: index)?.removeFromParent()
@@ -218,6 +262,10 @@ final class GameScene: SKScene {
             }
             let deathFrame: Int? = fighter.id == session.player.id && session.endReason != nil ? defeatTicks / 4 : nil
             node.draw(fighter, deathFrame: deathFrame, art: art)
+            if fighter.id == session.player.id {
+                wardrobe.draw(parent: node.root, fighter: fighter, tick: session.tick,
+                              outfit: showEffects ? outfit : Outfit(), rank: rank, art: art)
+            }
         }
         drawItems()
     }
@@ -254,7 +302,7 @@ final class GameScene: SKScene {
                 objects.addChild(sprite)
                 node = sprite
             }
-            node.position = CGPoint(x: pickup.x, y: 32 + bob)
+            node.position = CGPoint(x: pickup.x, y: pickup.y + 32 + bob)
         }
     }
 
@@ -267,20 +315,36 @@ final class GameScene: SKScene {
             showText(critical ? "\(damage)!" : String(damage), x: x, y: y + 78, color: color,
                      size: playerHit || critical ? 28 : 20)
         case .killed(_, let x, let y, let valor):
-            showText("+\(valor) VALOR", x: x, y: y + 110, color: 0xdcae58)
+            if session.plan?.practice != true { showText("+\(valor) VALOR", x: x, y: y + 110, color: 0xdcae58) }
+            wardrobe.finished(at: session.tick)
         case .pickup(let kind, let x):
             let (name, color): (String, UInt32) = switch kind {
             case .speed: ("SPEED UP", 0x5adcf0)
             case .damage: ("DAMAGE UP", 0xff8250)
             case .shield: ("SHIELD", 0x96c8ff)
             }
-            showText(name, x: x, y: 89, color: color)
+            showText(name, x: x, y: session.player.y + 89, color: color)
         case .healed(let amount, let x):
-            showText("+\(amount)", x: x, y: 122, color: 0x82c387)
+            showText("+\(amount)", x: x, y: session.player.y + 122, color: 0x82c387)
         case .cleave:
             showText("CLEAVE", x: session.player.x, y: session.player.y + 112, color: 0xffdc82)
         case .duelStarted, .duelKilled, .duelBypassed, .chestOpened, .speedPass:
             break
+        case .progress: break
+        case .announcement(let message): announce(message)
+        case .battle(let cue, let id):
+            if cue == .airJump && id == session.player.id { return }
+            if cue == .guardBreak { wardrobe.contact(at: session.tick) }
+            let message: String = switch cue {
+            case .guardBreak: "GUARD BREAK"
+            case .counter: "COUNTER"
+            case .rebound: "FALCON"
+            case .block: "OATH"
+            case .cleaveHeal: "REAPER"
+            case .airJump: "JUMP READY"
+            case .braced: "STRIKE FROM ABOVE"
+            }
+            showText(message, x: session.player.x, y: session.player.y + 146, color: 0x9fe9ff, size: 16)
         }
     }
 
@@ -346,7 +410,9 @@ final class GameScene: SKScene {
             guard let remaining = session.buffTicks[kind], remaining > 0 else { return nil }
             return BuffDisplay(kind: kind, remainingTicks: remaining)
         }
-        let status = RunStatus(distanceMeters: Int(session.distance / GameSession.pointsPerMeter), score: session.score,
+        let status = RunStatus(fire: session.fire, practiceComplete: session.journey.practiceComplete,
+                               route: session.routeTitle, detail: session.routeDetail,
+                               distanceMeters: Int(session.distance / GameSession.pointsPerMeter), score: session.score,
                                health: session.player.health, defeat: defeat, buffs: buffs,
                                strikeHint: session.strikeHint, cooldownReady: session.player.cooldownTicks == 0 && [.idle, .run, .jump].contains(session.player.action),
                                kills: session.kills)
@@ -385,7 +451,7 @@ private final class ParallaxLayer {
 }
 
 @MainActor
-private final class GameArt {
+final class GameArt {
     let frames: ActorFrames
     private var textures: [String: SKTexture] = [:]
 
@@ -437,7 +503,7 @@ private final class ChestNode {
     }
 
     func draw(_ chest: MarchChest) {
-        root.position = CGPoint(x: chest.x, y: 0)
+        root.position = CGPoint(x: chest.x, y: chest.y)
         closed.isHidden = chest.isOpen
         open.isHidden = !chest.isOpen
         lock.isHidden = !chest.isLocked || chest.isOpen
@@ -455,6 +521,8 @@ private final class FighterNode {
     private let cooldownFill = SKSpriteNode(color: .clear, size: .zero)
     private let tell = outlinedLabel("!", size: 24, color: 0xffdc82)
     private let eliteLabel = outlinedLabel("ELITE", size: 13, color: 0xffc850)
+    private var stance: SKNode?
+    private var previousStance = ""
     private let tierPips = SKNode()
     private let knight: Bool
     private let barWidth: CGFloat
@@ -532,13 +600,32 @@ private final class FighterNode {
         cooldownTrack.isHidden = fighter.health == 0 || fighter.cooldownTicks == 0
         cooldownFill.size.width = cooldownWidth * CGFloat(fighter.cooldownTicks) / CGFloat(fighter.cooldownMax)
         tierPips.isHidden = fighter.health == 0
-        eliteLabel.isHidden = !fighter.isElite || fighter.health == 0
+        eliteLabel.isHidden = !fighter.isElite || fighter.health == 0 || fighter.role == .captain
         tell.isHidden = knight || fighter.action != .windup
+        if !knight, fighter.role != .skeleton {
+            let cue = fighter.health == 0 ? "" : fighter.vulnerable ? "COUNTER" :
+                      fighter.rushing ? "RUSH!" : fighter.braced ? "GUARD" :
+                      fighter.role == .captain ? "CAPTAIN" : fighter.role == .rusher ? "RUSHER" : "SENTRY"
+            if cue != previousStance {
+                stance?.removeFromParent()
+                previousStance = cue
+                if !cue.isEmpty {
+                    let color: UInt32 = fighter.rushing ? 0xff784b : fighter.vulnerable ? 0xa8efb0 : 0xffdc82
+                    let label = outlinedLabel(cue, size: 13, color: color)
+                    label.position.y = bar.position.y + 19
+                    label.zPosition = 3
+                    root.addChild(label)
+                    stance = label
+                }
+            }
+            tell.position.y = bar.position.y + 35
+            tierPips.isHidden = true
+        }
     }
 }
 
 @MainActor
-private func outlinedLabel(_ text: String, size: CGFloat, color: UInt32) -> SKNode {
+func outlinedLabel(_ text: String, size: CGFloat, color: UInt32) -> SKNode {
     let node = SKNode()
     for offset in [CGPoint(x: -1, y: 0), CGPoint(x: 1, y: 0), CGPoint(x: 0, y: -1),
                    CGPoint(x: 0, y: 1), .zero] {

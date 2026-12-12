@@ -13,7 +13,22 @@ struct MarchHUD: View {
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 5) {
                         stats
-                        if let feat = game.featTitle {
+                        if !game.run.route.isEmpty {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(game.run.route).foregroundStyle(MarchStyle.bright)
+                                if !game.run.detail.isEmpty {
+                                    Text(game.run.detail).foregroundStyle(MarchStyle.parchment)
+                                }
+                            }
+                            .font(MarchStyle.font(10, relativeTo: .caption))
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(2).minimumScaleFactor(0.8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 12).padding(.vertical, 7)
+                            .background { MarchPanel() }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("route-progress")
+                        } else if let feat = game.featTitle {
                             HStack(spacing: 7) {
                                 Diamond()
                                     .fill(game.featCompleted ? MarchStyle.bright : MarchStyle.deep)

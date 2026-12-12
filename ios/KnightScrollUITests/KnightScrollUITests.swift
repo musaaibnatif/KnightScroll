@@ -35,6 +35,31 @@ final class KnightScrollUITests: XCTestCase {
         XCTAssertTrue(app.buttons["pause"].exists)
     }
 
+    func testWatchfireRecoveryAndKingdomRepair() {
+        let app = launch(["-ui-test-watchfire"])
+        app.buttons["start-run"].tap()
+        XCTAssertTrue(app.staticTexts["moonsteel-unlocked"].waitForExistence(timeout: 6))
+        attachScreenshot("Greywatch — first fire", app: app)
+        app.buttons["fire-heal"].tap()
+        let vitality = app.descendants(matching: .any)["hud-vitality"].firstMatch
+        XCTAssertTrue(vitality.waitForExistence(timeout: 3))
+        XCTAssertEqual(vitality.value as? String, "97 / 100")
+        app.buttons["pause"].tap()
+        app.buttons["End run"].tap()
+        app.buttons["kingdom"].tap()
+        let build = app.buttons["build-bridge"]
+        XCTAssertTrue(build.waitForExistence(timeout: 4))
+        attachScreenshot("Greywatch — builders home", app: app)
+        build.tap()
+        XCTAssertTrue(app.staticTexts["kingdom-wallet"].label.contains("1 supplies"))
+        app.buttons["kingdom-tab-armory"].tap()
+        attachScreenshot("Greywatch — Armory", app: app)
+        app.buttons["kingdom-march"].tap()
+        XCTAssertTrue(app.buttons["pause"].waitForExistence(timeout: 4))
+        app.buttons["control-right"].press(forDuration: 2.7)
+        attachScreenshot("Greywatch — restored bridge", app: app)
+    }
+
     func testHeldMovementAdvancesMarch() {
         let app = launch(["-ui-test-font"])
         app.buttons["start-run"].tap()
@@ -77,7 +102,7 @@ final class KnightScrollUITests: XCTestCase {
         let retry = app.buttons["Retry same route"]
         XCTAssertTrue(retry.waitForExistence(timeout: 24), app.debugDescription)
         XCTAssertTrue(retry.isHittable, "Retry must be visible without scrolling")
-        XCTAssertTrue(app.buttons["New route"].exists)
+        XCTAssertTrue(app.buttons["new-march"].exists)
         attachScreenshot("Endless March — result", app: app)
         retry.tap()
         XCTAssertTrue(app.buttons["pause"].waitForExistence(timeout: 3))

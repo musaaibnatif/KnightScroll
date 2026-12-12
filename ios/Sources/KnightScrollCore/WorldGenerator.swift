@@ -19,18 +19,21 @@ public struct EnemySpawn: Hashable, Sendable {
     public let y: Double
     public let isElite: Bool
     public let tier: Int
+    public internal(set) var role: EnemyRole = .skeleton
 }
 
 public struct ChestSpawn: Hashable, Sendable {
     public let id: Int
     public let x: Double
     public let guardID: Int?
+    public internal(set) var y: Double = 0
 }
 
 public struct PickupSpawn: Hashable, Sendable {
     public let id: Int
     public let x: Double
     public let kind: PickupKind
+    public internal(set) var y: Double = 0
 }
 
 public enum SectionKind: CaseIterable, Hashable, Sendable {
@@ -44,23 +47,28 @@ public struct WorldSection: Hashable, Sendable {
     public let chest: ChestSpawn?
     public let pickup: PickupSpawn?
     public let kind: SectionKind
+    public internal(set) var room: RoadRoom?
+    public internal(set) var ceiling: Surface?
 }
 
 public struct WorldGenerator: Sendable {
     public static let sectionWidth = 1_500.0
     public let seed: UInt64
     public let order: EncounterOrder
+    public let plan: RoadPlan?
 
     private static let introduction: [SectionKind] = [.duel, .cleave, .elite, .guardedChest, .relief]
     private static let cycle: [SectionKind] = [.duel, .cleave, .relief, .elite, .mixedPatrol, .guardedChest, .relief]
 
-    public init(seed: UInt64, order: EncounterOrder = .varied) {
+    public init(seed: UInt64, order: EncounterOrder = .varied, plan: RoadPlan? = nil) {
         self.seed = seed
         self.order = order
+        self.plan = plan
     }
 
     public func section(at index: Int) -> WorldSection {
         precondition(index >= 0)
+        if let plan { return roadSection(at: index, plan: plan) }
         let source = templateIndex(for: index)
         let kind = Self.kind(at: source)
         let start = Double(index) * Self.sectionWidth
@@ -118,7 +126,7 @@ public struct WorldGenerator: Sendable {
         return cycle[(index - introduction.count) % cycle.count]
     }
 
-    private static func tier(atX x: Double) -> Int {
+    static func tier(atX x: Double) -> Int {
         let meters = (x - GameSession.startX) / GameSession.pointsPerMeter
         return min(5, max(0, Int(meters / 200)))
     }
@@ -145,7 +153,7 @@ public struct WorldGenerator: Sendable {
         return shuffled[position]
     }
 
-    private static func mix(_ input: UInt64) -> UInt64 {
+    static func mix(_ input: UInt64) -> UInt64 {
         var value = input &+ 0x9E37_79B9_7F4A_7C15
         value = (value ^ (value >> 30)) &* 0xBF58_476D_1CE4_E5B9
         value = (value ^ (value >> 27)) &* 0x94D0_49BB_1331_11EB

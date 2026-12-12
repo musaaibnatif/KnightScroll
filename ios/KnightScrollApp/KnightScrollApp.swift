@@ -69,17 +69,23 @@ private struct GameScreen: View {
                     PlaytestSettings(game: game) { showSettings = false }
                 } else {
                     CenteredMenu {
-                        VStack(spacing: 10) {
-                            Text("A KNIGHT’S LAST STAND")
-                                .font(MarchStyle.font(13, relativeTo: .subheadline))
-                                .foregroundStyle(MarchStyle.gilt)
+                        VStack(spacing: 7) {
                             Text("ENDLESS MARCH").font(MarchStyle.font(34, relativeTo: .largeTitle))
                                 .accessibilityLabel("Endless March").accessibilityAddTraits(.isHeader)
-                            Text("Fight for Valor or pass the guard and keep marching.")
-                                .foregroundStyle(MarchStyle.dim)
+                            if !game.playtestEnabled {
+                                Button { game.visitTown() } label: { GatePanorama(kingdom: game.kingdom) }
+                                    .buttonStyle(.plain).accessibilityIdentifier("gate-panorama")
+                                Text(gatePrompt)
+                                    .font(MarchStyle.font(12, relativeTo: .subheadline))
+                                    .foregroundStyle(MarchStyle.gilt)
+                            }
                             bests
-                            if let title = game.featTitle { feat(title) }
-                            HStack(spacing: 12) {
+                            if game.playtestEnabled, let title = game.featTitle { feat(title) }
+                            HStack(spacing: 8) {
+                                if !game.playtestEnabled {
+                                    Button("Kingdom") { game.visitTown() }.buttonStyle(MenuAction())
+                                        .accessibilityIdentifier("kingdom")
+                                }
                                 Button("Play") { game.start() }.buttonStyle(MenuAction(prominent: true))
                                     .accessibilityIdentifier("start-run")
                                 Button("Settings") { showSettings = true }.buttonStyle(MenuAction())
@@ -93,10 +99,27 @@ private struct GameScreen: View {
                             }
                             adNotice
                         }
-                        .padding(.horizontal, 20).padding(.vertical, 18)
+                        .padding(.horizontal, 16).padding(.vertical, 10)
                         .background { MarchPanel() }
                     }
                     .onAppear { game.enableAdChoices() }
+                }
+            case .town:
+                GreywatchView(game: game, dismiss: game.leaveTown)
+            case .watchfire:
+                WatchfireView(game: game)
+            case .practiceResult:
+                MarchStyle.void.opacity(0.78).ignoresSafeArea()
+                CenteredMenu {
+                    Text(game.run.defeat == nil ? "DRILL COMPLETE" : "TRY THE DRILL AGAIN")
+                        .font(MarchStyle.font(25, relativeTo: .title))
+                    Text("Practice leaves your scores, supplies and fires unchanged.")
+                        .foregroundStyle(MarchStyle.dim)
+                    HStack {
+                        Button("Again") { game.repeatPractice() }.buttonStyle(MenuAction())
+                        Button("Kingdom") { game.visitTown() }.buttonStyle(MenuAction(prominent: true))
+                        Button("Menu") { game.returnToTitle() }.buttonStyle(MenuAction())
+                    }
                 }
             case .playing:
                 MarchHUD(game: game)
@@ -106,7 +129,11 @@ private struct GameScreen: View {
                 CenteredMenu {
                     Text("PAUSED").font(MarchStyle.font(38, relativeTo: .largeTitle))
                         .accessibilityLabel("Paused").accessibilityAddTraits(.isHeader)
-                    if let title = game.featTitle { feat(title) }
+                    if !game.isPractice, let title = game.featTitle { feat(title) }
+                    if !game.run.route.isEmpty {
+                        Text(game.run.route).foregroundStyle(MarchStyle.gilt)
+                        if !game.run.detail.isEmpty { Text(game.run.detail) }
+                    }
                     HStack(spacing: 12) {
                         Button("Tap to resume") { game.resume() }
                             .buttonStyle(MenuAction(prominent: true))
@@ -132,6 +159,9 @@ private struct GameScreen: View {
                                 .onAppear { game.sawAdOffer(.revive) }
                         }
                         adNotice
+                        if !game.playtestEnabled && !game.homecoming.isEmpty {
+                            Text(game.homecoming).foregroundStyle(MarchStyle.bright)
+                        }
                         if game.improvedBest { Text("NEW PERSONAL BEST").foregroundStyle(MarchStyle.bright) }
                         bests
                         if let title = game.featTitle { feat(title) }
@@ -163,6 +193,15 @@ private struct GameScreen: View {
                 .foregroundStyle(MarchStyle.dim)
                 .accessibilityIdentifier("ad-notice")
         }
+    }
+
+    private var gatePrompt: String {
+        let town = game.kingdom
+        if !town.crewRescued { return "Rescue the builders at 25m" }
+        if town.projects.isEmpty { return "Your builders are home. Choose a crossing." }
+        if town.seals > 0 { return "Forge Seals in the Armory: \(town.seals)" }
+        let purpose = game.selectedCharter?.title ?? "Free march"
+        return "\(game.selectedDistrict.title)  /  \(purpose)  /  \(town.supplies) supplies"
     }
 
     private var resultCard: some View {
@@ -199,14 +238,20 @@ private struct GameScreen: View {
     }
 
     @ViewBuilder private var resultButtons: some View {
+        if !game.playtestEnabled {
+            Button("Kingdom") { game.visitTown() }.buttonStyle(MenuAction())
+                .accessibilityIdentifier("result-kingdom")
+        }
         Button { game.start(reuseRoute: true) } label: {
             VStack(spacing: 2) {
-                Text("Rise again")
-                Text("Same route").font(MarchStyle.font(10, relativeTo: .caption)).foregroundStyle(MarchStyle.dim)
+                Text("Retry")
+                Text(game.gateChanged && !game.playtestEnabled ? "Previous layout" : "Same road")
+                    .font(MarchStyle.font(10, relativeTo: .caption)).foregroundStyle(MarchStyle.dim)
             }
         }
-        .buttonStyle(MenuAction(prominent: true)).accessibilityLabel("Retry same route")
-        Button("New route") { game.start() }.buttonStyle(MenuAction())
+        .buttonStyle(MenuAction()).accessibilityLabel("Retry same route")
+        Button("March from gate") { game.start() }.buttonStyle(MenuAction(prominent: true))
+            .accessibilityIdentifier("new-march")
         Button("Menu") { game.returnToTitle() }.buttonStyle(MenuAction())
     }
 }
@@ -295,9 +340,11 @@ private struct PlaytestSettings: View {
                 VStack(spacing: 9) {
                     Text("SETTINGS").font(MarchStyle.font(27, relativeTo: .title))
                         .accessibilityLabel("Settings").accessibilityAddTraits(.isHeader)
+                    Toggle("Knight effects", isOn: $game.showEffects)
+                        .frame(minHeight: 44).padding(.horizontal, 8)
                     Text("Local playtest").foregroundStyle(MarchStyle.gilt).accessibilityAddTraits(.isHeader)
-                    if let study = game.study {
-                        Text("Enrolled in \(studyName(study))").foregroundStyle(MarchStyle.dim)
+                    if game.study != nil || game.experiment != nil {
+                        Text("Enrolled in " + enrolledName).foregroundStyle(MarchStyle.dim)
                         Button("Export playtest report") { export(legacy: false) }.buttonStyle(MenuAction())
                         Button("Leave playtest") { confirmWithdraw = true }.buttonStyle(MenuAction())
                     } else {
@@ -309,7 +356,18 @@ private struct PlaytestSettings: View {
                         .frame(minHeight: 44)
                         Text("Run counts, returns and optional feedback stay on this device. Export a report to share them.")
                             .font(MarchStyle.font(12, relativeTo: .footnote)).foregroundStyle(MarchStyle.dim)
+                        Text("The original playtest uses the classic road while enrolled.")
+                            .font(MarchStyle.font(11, relativeTo: .caption))
                         Button("Join playtest") { game.enroll(in: selectedStudy) }.buttonStyle(MenuAction())
+                        if game.kingdom.openings == 0 {
+                            Text("Greywatch studies").foregroundStyle(MarchStyle.gilt)
+                            Text("Test a chosen or assigned first repair, or compare draws with direct picks. Assignment is random. Marches, early exits, menu time and returns stay on this device unless exported. Leaving erases the study and keeps your unlocks.")
+                                .font(MarchStyle.font(12, relativeTo: .footnote)).foregroundStyle(MarchStyle.dim)
+                            if game.canStudyRepair {
+                                Button("Join first repair study") { game.enrollKingdom(.firstRepair) }.buttonStyle(MenuAction())
+                            }
+                            Button("Join Armory study") { game.enrollKingdom(.seals) }.buttonStyle(MenuAction())
+                        }
                     }
                     if game.hasLegacyReport {
                         Divider().background(MarchStyle.deep).padding(.vertical, 3)
@@ -389,10 +447,11 @@ private struct PlaytestSettings: View {
         #endif
     }
 
-    private func studyName(_ study: PlaytestStudy) -> String {
-        switch study {
+    private var enrolledName: String {
+        switch game.study {
         case .routeOrder: return "Encounter order"
         case .feat: return "Run feats"
+        case nil: return game.experiment == .firstRepair ? "First repair" : "Armory"
         }
     }
 

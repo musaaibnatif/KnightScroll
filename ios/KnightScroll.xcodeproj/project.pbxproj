@@ -4,6 +4,46 @@
 	classes = {};
 	objectVersion = 56;
 	objects = {
+		AACDEF197838435A11221031 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			sourceTree = "<group>";
+			path = KnightEffects.swift;
+		};
+		AACDEF197838435A11221032 = {
+			isa = PBXBuildFile;
+			fileRef = AACDEF197838435A11221031;
+		};
+		AACDEF197838435A11221021 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			sourceTree = "<group>";
+			path = RoadScenery.swift;
+		};
+		AACDEF197838435A11221022 = {
+			isa = PBXBuildFile;
+			fileRef = AACDEF197838435A11221021;
+		};
+		AACDEF197838435A11221011 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			sourceTree = "<group>";
+			path = TownArt.swift;
+		};
+		AACDEF197838435A11221012 = {
+			isa = PBXBuildFile;
+			fileRef = AACDEF197838435A11221011;
+		};
+		AACDEF197838435A11221001 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			sourceTree = "<group>";
+			path = GreywatchViews.swift;
+		};
+		AACDEF197838435A11221002 = {
+			isa = PBXBuildFile;
+			fileRef = AACDEF197838435A11221001;
+		};
 		AB660BD372BA3F22C8A17101 = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -118,6 +158,10 @@
 				FAF096A000CA40C7BAF28682,
 				25C34B309E4348069BC37B16,
 				AB660BD372BA3F22C8A17101,
+				AACDEF197838435A11221031,
+				AACDEF197838435A11221021,
+				AACDEF197838435A11221011,
+				AACDEF197838435A11221001,
 				7D0F5A9F5AB4BC230782B945,
 				5B04B2273026590A440D27C9,
 				28DDF1AF7DBB75E111EE13BE,
@@ -209,6 +253,10 @@
 				4FCABED721C54E498B7609E9,
 				A41AEDFD81F656155FF01411,
 				AB660BD372BA3F22C8A17102,
+				AACDEF197838435A11221032,
+				AACDEF197838435A11221022,
+				AACDEF197838435A11221012,
+				AACDEF197838435A11221002,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

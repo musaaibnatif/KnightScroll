@@ -25,11 +25,15 @@ public enum GameEvent: Equatable, Sendable {
     case healed(amount: Int, x: Double)
     case chestOpened(id: Int, x: Double)
     case cleave, speedPass
+    case battle(BattleCue, targetID: Int)
+    case progress(KingdomEvent)
+    case announcement(String)
 }
 
 public struct MarchChest: Equatable, Sendable {
     public let id: Int
     public let x: Double
+    public let y: Double
     let guardID: Int?
     public internal(set) var isLocked: Bool
     public internal(set) var isOpen = false
@@ -37,15 +41,22 @@ public struct MarchChest: Equatable, Sendable {
     init(_ spawn: ChestSpawn) {
         id = spawn.id
         x = spawn.x
+        y = spawn.y
         guardID = spawn.guardID
         isLocked = spawn.guardID != nil
     }
+}
+
+/// A cue describes an outcome of a real contact, never an additional damage source.
+public enum BattleCue: String, Equatable, Sendable {
+    case guardBreak, counter, rebound, block, cleaveHeal, airJump, braced
 }
 
 public struct Fighter: Equatable, Sendable {
     public let id: Int
     public let isElite: Bool
     public let tier: Int
+    public let role: EnemyRole
     public let maxHealth: Int
     public internal(set) var health: Int
     public internal(set) var x: Double
@@ -96,12 +107,49 @@ public struct Fighter: Equatable, Sendable {
     var passedWithSpeed = false
     var swingTargets: Set<Int> = []
 
-    init(id: Int, x: Double, isElite: Bool = false, tier: Int = 0) {
+    // Captain stance changes only when an attack resolves or its guard breaks.
+    private var rushStance: Bool
+    private var rushStride = 0.0
+    fileprivate var countered = false
+    public var braced: Bool {
+        (role == .sentry || (role == .captain && !rushStance)) &&
+            (canMove || action == .react || action == .windup)
+    }
+    public var rushing: Bool { rushStance && (action == .windup || action == .strike) }
+    public var vulnerable: Bool { action == .recover && swingTargets.isEmpty && !countered }
+
+    /// 0 = none, 1 = half damage, 2 = a full block. Shield always takes priority.
+    public internal(set) var guardCharge = 0
+    public internal(set) var airJumpReady = false
+    // A rebound can keep the knight in the air for more than one swing.
+    // Spending the jump does not grant another until the next landing.
+    fileprivate var airJumpGranted = false
+    public internal(set) var falconPrimed = false
+    fileprivate var swing = SwingEffects()
+    // Spent bonuses belong to their encounter and leave memory with its fighters.
+    fileprivate var reaperSpent = false
+    fileprivate var fullBlockSpent = false
+
+    fileprivate struct SwingEffects: Equatable, Sendable {
+        var blocked = false
+        var brokeGuard = false
+        var counter = false
+        var descended = false
+        var rebound = false
+        var cleaveHeal = false
+        var fullBlock = false
+        var primedAtStart = false
+    }
+
+    init(id: Int, x: Double, isElite: Bool = false, tier: Int = 0,
+         role: EnemyRole = .skeleton, captainRushFirst: Bool = false) {
         self.id = id
         self.x = x
         self.spawnX = x
         self.isElite = isElite
         self.tier = tier
+        self.role = role
+        rushStance = role == .rusher || (role == .captain && captainRushFirst)
         facing = id == -1 ? 1 : -1
         maxHealth = id == -1 ? 100 : Int(Double(isElite ? 70 : 40) * (1 + 0.2 * Double(tier)))
         health = maxHealth
@@ -115,10 +163,51 @@ public struct Fighter: Equatable, Sendable {
         action = next
         actionTicks = 0
         if !wasAttack || visualPose != .attack { animationTicks = 0 }
-        if next == .windup { swingTargets.removeAll(keepingCapacity: true) }
+        if next == .windup {
+            swingTargets.removeAll(keepingCapacity: true)
+            countered = false
+            swing = SwingEffects(primedAtStart: falconPrimed)
+        }
+    }
+
+    mutating func retainBenefits(for techniques: [Technique]) {
+        let oath = techniques.contains(.ironOath)
+        let falcon = techniques.contains(.falcon)
+        let reaper = techniques.contains(.reaper)
+        if !oath { guardCharge = 0 }
+        if !reaper { guardCharge = min(1, guardCharge) }
+        if !falcon || !oath {
+            falconPrimed = false
+            swing.primedAtStart = false
+        }
+        if !falcon || !reaper { airJumpReady = false }
+    }
+
+    fileprivate var attackRange: Double {
+        if rushStance { return 250 }
+        if braced { return isElite ? 80 : 60 }
+        return isElite ? 62 : 45
+    }
+
+    fileprivate mutating func commitAttack(distance: Double) {
+        // The two active skeleton frames occupy eleven simulation ticks. Lock
+        // direction and travel at the tell, in deck-relative space on a ferry.
+        rushStride = Double(facing) * max(95, distance + 45) / 11
+        enter(.windup)
+    }
+
+    fileprivate mutating func moveRush() {
+        if rushStance && action == .strike { x = max(0, x + rushStride) }
+    }
+
+    fileprivate mutating func breakGuard() {
+        if role == .captain { rushStance.toggle() }
+        enter(.hit)
+        stunImmunity = 40
     }
 
     mutating func advance() {
+        if grounded { airJumpGranted = false }
         actionTicks += 1
         animationTicks += 1
         cooldownTicks = max(0, cooldownTicks - 1)
@@ -130,6 +219,7 @@ public struct Fighter: Equatable, Sendable {
             let start = id == -1 ? 1 : 7
             if frame >= (id == -1 ? 4 : 18) {
                 cooldownTicks = cooldownMax
+                if role == .captain { rushStance.toggle() }
                 enter(.idle)
             } else if frame >= start + 2 {
                 enter(.recover)
@@ -154,8 +244,13 @@ public struct GameSession {
     public private(set) var sections: [WorldSection] = []
     public internal(set) var chests: [MarchChest] = []
     public internal(set) var pickups: [PickupSpawn] = []
-    public private(set) var buffTicks: [PickupKind: Int] = [:]
-    public private(set) var events: [GameEvent] = []
+    public internal(set) var buffTicks: [PickupKind: Int] = [:]
+    public internal(set) var events: [GameEvent] = []
+    public internal(set) var road = RoadState()
+    public internal(set) var journey = Journey()
+    public internal(set) var techniques: [Technique] = []
+    public internal(set) var fire: FireOffer?
+    public var plan: RoadPlan? { world.plan }
     public private(set) var score = 0
     public private(set) var kills = 0
     public private(set) var distance = 0.0
@@ -172,17 +267,18 @@ public struct GameSession {
         return frames.overlap(slash, target.placement)
     }
 
-    private let world: WorldGenerator
+    let world: WorldGenerator
     private let frames: ActorFrames
     private let firstSpawnX: Double?
     private var random: CombatRandom
     private var sectionIndex = -1
     private var spawnFrontier = -1.0
     private var nextDropID = -1
-    private static let buffDuration = 600
+    static let buffDuration = 600
 
-    public init(seed: UInt64, order: EncounterOrder = .varied, frames: ActorFrames = .fallback) {
-        world = WorldGenerator(seed: seed, order: order)
+    public init(seed: UInt64, order: EncounterOrder = .varied, frames: ActorFrames = .fallback, plan: RoadPlan? = nil) {
+        world = WorldGenerator(seed: seed, order: order, plan: plan)
+        if let plan, plan.practice, let skill = plan.reserved { techniques = [skill] }
         self.frames = frames
         firstSpawnX = world.section(at: 0).enemies.first(where: { $0.id == 0 })?.x
         random = CombatRandom(seed: seed)
@@ -198,7 +294,7 @@ public struct GameSession {
 
     /// Continue this run at the place of defeat. Only the first successful claim has an effect.
     public mutating func revive() -> Bool {
-        guard endReason == .defeated, !hasRevived else { return false }
+        guard endReason == .defeated, !hasRevived, plan?.practice != true else { return false }
         hasRevived = true
         endReason = nil
         defeatedByElite = false
@@ -207,6 +303,8 @@ public struct GameSession {
         player.y = 0
         player.velocityY = 0
         player.grounded = true
+        player.airJumpReady = false
+        if plan != nil { road.revive(&player) }
         player.enter(.idle)
         player.cooldownTicks = 0
         player.stunImmunity = 0
@@ -223,7 +321,7 @@ public struct GameSession {
 
     public mutating func step(_ input: GameInput) {
         events.removeAll(keepingCapacity: true)
-        guard endReason == nil else { return }
+        guard endReason == nil, fire == nil, !journey.practiceComplete else { return }
         tick += 1
         player.advance()
         movePlayer(input)
@@ -251,6 +349,7 @@ public struct GameSession {
             }
             collectLoot()
         }
+        if let plan { updateJourney(plan) }
         let cutoff = player.x - 1_500
         enemies.removeAll { ($0.action == .dead && $0.actionTicks >= 84) || $0.x < cutoff }
         pickups.removeAll { $0.x < cutoff }
@@ -259,15 +358,23 @@ public struct GameSession {
 
     private mutating func movePlayer(_ input: GameInput) {
         let axis = input.move.isFinite ? min(1, max(-1, input.move)) : 0
-        if player.canMove {
-            if axis != 0 { player.facing = axis < 0 ? -1 : 1 }
+        if input.jump && !player.grounded && player.airJumpReady {
+            player.velocityY = 11
+            player.airJumpReady = false
+            events.append(.battle(.airJump, targetID: player.id))
+        }
+        // A held strike must not eat the tap at a crossing post. Keep the
+        // original grounded attack commitment and lock facing through a swing.
+        let jumpingStrike = plan != nil && player.visualPose == .attack && (input.jump || !player.grounded)
+        if player.canMove || jumpingStrike {
+            if axis != 0 && !jumpingStrike { player.facing = axis < 0 ? -1 : 1 }
             if input.jump && player.grounded { player.velocityY = 11 }
             let speed = buffTicks[.speed] != nil
             let oldX = player.x
             var next = max(0, oldX + axis * (speed ? 16 : 10))
-            for i in enemies.indices where enemies[i].isElite && enemies[i].health > 0 {
+            for i in enemies.indices where enemies[i].isElite && enemies[i].health > 0 && !road.onFerry {
                 let x = enemies[i].x
-                guard axis != 0, player.y < enemies[i].y + 96 else { continue }
+                guard axis != 0, abs(player.y - enemies[i].y) < 96 else { continue }
                 if speed {
                     let crossed = (oldX < x && next >= x) || (oldX > x && next <= x)
                     if crossed && !enemies[i].passedWithSpeed {
@@ -280,13 +387,18 @@ public struct GameSession {
                     next = max(next, min(oldX, x + 52))
                 }
             }
-            player.x = next
-            if input.attack && player.cooldownTicks == 0 { player.enter(.windup) }
+            player.x = plan == nil ? next : max(next, Self.startX + distance - 1_000)
+            if input.attack && player.canMove && player.cooldownTicks == 0 { player.enter(.windup) }
         }
-        player.velocityY -= 0.75
-        player.y = max(0, player.y + player.velocityY)
-        player.grounded = player.y == 0
-        if player.grounded { player.velocityY = 0 }
+        if let plan {
+            road.advance(plan: plan, player: &player, enemies: &enemies, sections: sections, input: input)
+        } else {
+            player.velocityY -= 0.75
+            player.y = max(0, player.y + player.velocityY)
+            player.grounded = player.y == 0
+            if player.grounded { player.velocityY = 0 }
+        }
+        if player.grounded { player.airJumpReady = false }
         if player.canMove {
             player.enter(player.grounded ? (axis == 0 ? .idle : .run) : .jump)
         }
@@ -302,7 +414,10 @@ public struct GameSession {
         guard ahead > spawnFrontier else { return }
         for section in sections {
             for spawn in section.enemies where spawn.x > spawnFrontier && spawn.x <= ahead {
-                enemies.append(Fighter(id: spawn.id, x: spawn.x, isElite: spawn.isElite, tier: spawn.tier))
+                var fighter = Fighter(id: spawn.id, x: spawn.x, isElite: spawn.isElite, tier: spawn.tier,
+                                      role: spawn.role, captainRushFirst: plan?.captain == .defeated)
+                fighter.y = spawn.y
+                enemies.append(fighter)
             }
             if let chest = section.chest, chest.x > spawnFrontier && chest.x <= ahead {
                 chests.append(MarchChest(chest))
@@ -314,10 +429,51 @@ public struct GameSession {
         spawnFrontier = ahead
     }
 
+    private func sharesLane(with enemy: Fighter) -> Bool {
+        guard plan != nil else { return true }
+        return road.canInteract(with: enemy.id) && (!player.grounded || abs(player.y - enemy.y) < 80)
+    }
+
     private mutating func strikeEnemies() {
+        // Use the same approach velocity for every contact on this tick, even
+        // when the first target triggers a rebound.
+        let falling = !player.grounded && player.velocityY < 0
         for i in enemies.indices where enemies[i].health > 0 && !player.swingTargets.contains(enemies[i].id) {
-            guard frames.overlap(player.placement, enemies[i].placement) else { continue }
-            player.swingTargets.insert(enemies[i].id)
+            let enemy = enemies[i]
+            guard sharesLane(with: enemy), frames.overlap(player.placement, enemy.placement) else { continue }
+            let descending = falling && player.y > enemy.y
+            let brokeGuard = enemy.braced && descending
+            if enemy.braced && !brokeGuard && (player.x - enemy.x) * Double(enemy.facing) >= 0 {
+                if !player.swing.blocked {
+                    player.swing.blocked = true
+                    events.append(.battle(.braced, targetID: enemy.id))
+                }
+                // A blocked frame is not a hit. A later frame of the same swing
+                // can still break the guard on the way down.
+                continue
+            }
+            player.swingTargets.insert(enemy.id)
+            if brokeGuard {
+                enemies[i].breakGuard()
+                if !player.swing.brokeGuard {
+                    player.swing.brokeGuard = true
+                    events.append(.battle(.guardBreak, targetID: enemy.id))
+                }
+            }
+            if enemy.vulnerable && (plan != nil || enemy.role != .skeleton || !techniques.isEmpty) {
+                enemies[i].countered = true
+                if !player.swing.counter {
+                    player.swing.counter = true
+                    if techniques.contains(.ironOath) {
+                        player.guardCharge = max(1, player.guardCharge)
+                        if techniques.contains(.falcon) { player.falconPrimed = true }
+                    }
+                    events.append(.battle(.counter, targetID: enemy.id))
+                }
+            }
+            if !techniques.isEmpty {
+                applyTechniques(targetID: enemy.id, descending: descending, brokeGuard: brokeGuard)
+            }
             let critical = random.roll(0...99) < 15
             var damage = random.roll(13...24)
             if buffTicks[.damage] != nil { damage *= 2 }
@@ -336,6 +492,47 @@ public struct GameSession {
         }
     }
 
+    /// A formation occupies one block of eight spawn IDs. Claim all groups
+    /// touched by this cleave to avoid awarding twice at a section boundary.
+    private mutating func claimCleaveBonus(_ spent: WritableKeyPath<Fighter, Bool>) -> Bool {
+        let groups = Set(player.swingTargets.map { $0 / 8 })
+        let members = enemies.indices.filter { groups.contains(enemies[$0].id / 8) }
+        guard !members.contains(where: { enemies[$0][keyPath: spent] }) else { return false }
+        for index in members { enemies[index][keyPath: spent] = true }
+        return true
+    }
+
+    private mutating func applyTechniques(targetID: Int, descending: Bool, brokeGuard: Bool) {
+        let oath = techniques.contains(.ironOath)
+        let falcon = techniques.contains(.falcon)
+        let reaper = techniques.contains(.reaper)
+        player.swing.descended = player.swing.descended || descending
+
+        if falcon && descending && !player.swing.rebound && (brokeGuard || player.swing.primedAtStart) {
+            player.swing.rebound = true
+            player.falconPrimed = oath && player.swing.counter
+            player.velocityY = 13
+            events.append(.battle(.rebound, targetID: targetID))
+        }
+        guard reaper && player.swingTargets.count >= 2 else { return }
+        if !player.swing.cleaveHeal {
+            player.swing.cleaveHeal = true
+            if claimCleaveBonus(\.reaperSpent) {
+                heal(5)
+                events.append(.battle(.cleaveHeal, targetID: targetID))
+            }
+        }
+        if oath && player.swing.counter && !player.swing.fullBlock {
+            player.swing.fullBlock = true
+            if claimCleaveBonus(\.fullBlockSpent) { player.guardCharge = 2 }
+        }
+        if falcon && player.swing.descended && !player.grounded && !player.airJumpGranted {
+            player.airJumpGranted = true
+            player.airJumpReady = true
+            events.append(.battle(.airJump, targetID: targetID))
+        }
+    }
+
     private mutating func rewardKill(_ enemy: Fighter) {
         kills += 1
         let valor = random.roll(enemy.isElite ? 40...70 : 15...24)
@@ -349,7 +546,7 @@ public struct GameSession {
         if random.roll(0...99) < (enemy.isElite ? 28 : 8) {
             heal(random.roll(enemy.isElite ? 15...25 : 10...18))
         }
-        if enemy.isElite && random.roll(0...99) < 15 { dropBuff(at: enemy.x) }
+        if enemy.isElite && random.roll(0...99) < 15 { dropBuff(at: enemy.x, y: enemy.y) }
     }
 
     private mutating func updateEnemy(_ i: Int) {
@@ -358,16 +555,18 @@ public struct GameSession {
         enemy.advance()
         if enemy.canMove {
             let delta = player.x - enemy.x
-            let nearby = abs(delta) <= 340 && player.y < 105 && (enemy.id != 0 || firstEncounterStarted)
+            let withinHeight = plan == nil ? player.y < 105 : abs(player.y - enemy.y) < 100
+            let nearby = abs(delta) <= 340 && withinHeight && sharesLane(with: enemy) &&
+                (enemy.id != 0 || firstEncounterStarted)
             if nearby {
                 enemy.facing = delta < 0 ? -1 : 1
                 if !enemy.noticed {
                     enemy.noticed = true
                     enemy.enter(.react)
                 } else {
-                    let attackRange = enemy.isElite ? 62.0 : 45.0
+                    let attackRange = enemy.attackRange
                     if abs(delta) <= attackRange && enemy.cooldownTicks == 0 {
-                        enemy.enter(.windup)
+                        enemy.commitAttack(distance: abs(delta))
                     } else if abs(delta) > attackRange - 4 {
                         enemy.x += Double(enemy.facing) * (enemy.isElite ? 2.6 : 2.2)
                         enemy.enter(.run)
@@ -382,7 +581,11 @@ public struct GameSession {
                 enemy.enter(.run)
             }
         }
+        enemy.moveRush()
+        if plan != nil { road.constrain(&enemy, sections: sections) }
+        let clearedRush = enemy.rushing && !player.grounded && player.y - enemy.y >= 48
         if enemy.action == .strike && !enemy.swingTargets.contains(player.id) &&
+            sharesLane(with: enemy) && !clearedRush &&
             frames.overlap(enemy.placement, player.placement) {
             enemy.swingTargets.insert(player.id)
             if player.invulnerability == 0 {
@@ -390,7 +593,19 @@ public struct GameSession {
                 let low = Int(Double(enemy.isElite ? 12 : 8) * tier)
                 let high = Int(Double(enemy.isElite ? 22 : 16) * tier)
                 var damage = random.roll(low...high)
-                if buffTicks[.shield] != nil { damage = max(1, damage / 2) }
+                if buffTicks[.shield] != nil {
+                    damage = max(1, damage / 2)
+                } else if player.guardCharge > 0 {
+                    let full = player.guardCharge == 2
+                    player.guardCharge = 0
+                    events.append(.battle(.block, targetID: enemy.id))
+                    if full {
+                        player.invulnerability = 30
+                        enemies[i] = enemy
+                        return
+                    }
+                    damage = max(1, damage / 2)
+                }
                 player.health = max(0, player.health - damage)
                 player.invulnerability = 30
                 player.enter(player.health == 0 ? .dead : .hit)
@@ -406,31 +621,37 @@ public struct GameSession {
     }
 
     private mutating func collectLoot() {
-        guard player.y <= 46 else { return }
-        for i in chests.indices where !chests[i].isOpen && !chests[i].isLocked && abs(player.x - chests[i].x) <= 40 {
+        guard !road.onFerry else { return }
+        for i in chests.indices where !chests[i].isOpen && !chests[i].isLocked &&
+            abs(player.x - chests[i].x) <= 40 && abs(player.y - chests[i].y) <= 46 {
             chests[i].isOpen = true
             let chest = chests[i]
             events.append(.chestOpened(id: chest.id, x: chest.x))
+            if chest.guardID != nil && journey.ration {
+                journey.ration = false
+                heal(15)
+                events.append(.announcement("Nell’s ration"))
+            }
             if chest.guardID == nil && random.roll(0...99) < 70 {
                 heal(random.roll(20...45))
             } else {
-                dropBuff(at: chest.x)
+                dropBuff(at: chest.x, y: chest.y)
             }
         }
-        for pickup in pickups where abs(pickup.x - player.x) <= 35 {
+        for pickup in pickups where abs(pickup.x - player.x) <= 35 && abs(pickup.y - player.y) <= 46 {
             buffTicks[pickup.kind] = Self.buffDuration
             events.append(.pickup(kind: pickup.kind, x: pickup.x))
         }
-        pickups.removeAll { abs($0.x - player.x) <= 35 }
+        pickups.removeAll { abs($0.x - player.x) <= 35 && abs($0.y - player.y) <= 46 }
     }
 
-    private mutating func dropBuff(at x: Double) {
+    private mutating func dropBuff(at x: Double, y: Double) {
         let kinds = PickupKind.allCases
-        pickups.append(PickupSpawn(id: nextDropID, x: x, kind: kinds[random.roll(0...(kinds.count - 1))]))
+        pickups.append(PickupSpawn(id: nextDropID, x: x, kind: kinds[random.roll(0...(kinds.count - 1))], y: y))
         nextDropID -= 1
     }
 
-    private mutating func heal(_ requested: Int) {
+    mutating func heal(_ requested: Int) {
         let amount = min(requested, player.maxHealth - player.health)
         if amount > 0 {
             player.health += amount
@@ -439,6 +660,11 @@ public struct GameSession {
     }
 
     #if DEBUG
+    public mutating func prepareForUITestWatchfire() {
+        player.x = Self.startX + 120 * Self.pointsPerMeter
+        player.health = 72
+    }
+
     public mutating func prepareForUITestSupplies() {
         player.health = 55
         pickups.append(PickupSpawn(id: nextDropID, x: player.x, kind: .speed))
