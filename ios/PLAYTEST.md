@@ -1,6 +1,23 @@
-# Endless March playtests
+# KnightScroll playtests
 
-Run the studies in sequence with separate groups of participants. Invite each group to select its study in Settings before playing. Within each study the app randomly assigns a variant with equal probability. Assignment stays with an enrollment across runs, retries and launches. A player outside both studies gets varied encounters and the feat feature. There is no automatic enrollment or transmission.
+## Greywatch studies
+
+Normal play needs no enrollment. **Settings** offers two separate opt-in studies alongside the original ones. A participant can join only one at a time. No study requests ads. Leaving a study erases its data while preserving earned rewards. The local JSON export uses an anonymous random enrollment identifier. It includes counts and window flags, with no calendar timestamps or device identifiers.
+
+| Study | Assignment | Eligibility |
+| --- | --- | --- |
+| First repair | Player chooses the first crossing, or the game assigns a bridge or ferry at random and completes it on the first eligible homecoming. | Enroll before the first march. |
+| Armory | Standard duplicate-free collection, or a free pick on every opening. | Enroll before opening any seals. |
+
+Use separate groups. Keep the same difficulty, supply costs and seal schedule in both arms. Record the actual mix of first crossings. The assigned arm randomly allocates the crossing, while player choices may be imbalanced. Report that imbalance. The first-repair comparison includes the effect of the chosen route as well as the act of choosing.
+
+Compare the share of all assigned participants who start a second march in the first 24 hours after enrollment. Include players who never start. Use a common follow-up window and wait for `first24HoursComplete`. Day seven uses the first run’s UTC date as day zero. Compare foreground menu seconds, exits before 70 m, voluntary exits at 70–119 m, defeats before 70 m and seals opened. The recorder counts explicit ends. An interrupted march may have a start with no end. A practice drill is excluded.
+
+Before expanding the first repair, observe ten new players without coaching. Ask what changed and have each player use the new crossing. The proposed usability target is eight successful unaided attempts. Simulator and automated test results do not measure this outcome.
+
+## Original road studies
+
+These enrollments temporarily use the original flat road and pause kingdom progress. Run the studies in sequence with separate groups of participants. Invite each group to select its study in Settings before playing. Within each study the app randomly assigns a variant with equal probability. Assignment stays with an enrollment across runs, retries and launches. A player outside these two original studies gets Greywatch. There is no automatic enrollment or transmission.
 
 | Study | Comparison | Held constant |
 | --- | --- | --- |

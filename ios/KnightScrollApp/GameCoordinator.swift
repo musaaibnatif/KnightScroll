@@ -144,9 +144,23 @@ final class GameCoordinator: ObservableObject {
     init(defaults: UserDefaults = .standard) {
         #if DEBUG
         let testSuite = "com.knightscroll.GreywatchUITest"
-        let isolated = ProcessInfo.processInfo.arguments.contains("-ui-test-watchfire")
+        let townFixture = ProcessInfo.processInfo.arguments.contains("-ui-test-town")
+        let isolated = townFixture || ProcessInfo.processInfo.arguments.contains("-ui-test-watchfire")
         let defaults = isolated ? (UserDefaults(suiteName: testSuite) ?? defaults) : defaults
         if isolated { defaults.removePersistentDomain(forName: testSuite) }
+        if townFixture {
+            var town = Kingdom()
+            town.beginMarch()
+            town.apply(.rescue)
+            for i in 1...12 {
+                let district = District.allCases[((i - 1) / 3) % District.allCases.count]
+                town.apply(.fire(index: i, district: district))
+            }
+            for project in Project.allCases { town.build(project) }
+            town.apply(.captain(.defeated))
+            town.apply(.banner(Banner(district: .wall, charter: .highRoad)))
+            town.save(to: defaults)
+        }
         #endif
         self.defaults = defaults
         self.kingdom = Kingdom.load(from: defaults)

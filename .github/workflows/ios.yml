@@ -43,7 +43,9 @@ jobs:
             -derivedDataPath DerivedData
           app=DerivedData/Build/Products/Debug-iphonesimulator/KnightScroll.app
           test "$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")" = com.knightscroll.game
-          for asset in ActorFrames.json knight_idle_0.png skeleton_attack_7.png chest_open.png pickup_shield.png; do
+          for asset in ActorFrames.json knight_idle_0.png skeleton_attack_7.png chest_open.png pickup_shield.png \
+            Bridge.png CyanShip.png CyanMarket.png CyanKeep.png CyanWorkshops.png castle.png torch.png torch2.png \
+            arc0{1..6}.png spark.png glint.png mara.png ivo.png nell.png orren.png ada.png cart.png; do
             test -s "$app/GameAssets/$asset"
           done
           cmp "ios/KnightScrollApp/GameAssets/Broken Console Bold.ttf" "$app/GameAssets/Broken Console Bold.ttf"
@@ -68,6 +70,35 @@ jobs:
           xcodebuild -quiet build -project ios/KnightScroll.xcodeproj -scheme KnightScroll \
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO
+      - name: Check the Greywatch journey on another iPhone and an iPad
+        run: |
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          first=${{ steps.simulator.outputs.udid }}
+          xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          runtime = "com.apple.CoreSimulator.SimRuntime.iOS-" + sys.argv[1].replace(".", "-")
+          devices = json.load(sys.stdin)["devices"][runtime]
+          for label, prefix, preferred in [
+              ("Phone", "iPhone", (" SE", " mini", "16e", "17e", "Pro Max")),
+              ("Tablet", "iPad", ("mini", "11-inch", "Air"))]:
+              choices = [d for d in devices if d["name"].startswith(prefix) and d["udid"] != sys.argv[2]]
+              def priority(d):
+                  return next((i for i, key in enumerate(preferred) if key in d["name"]), len(preferred))
+              if not choices:
+                  sys.exit("No " + label + " simulator for " + runtime)
+              device = min(choices, key=priority)
+              print(label, device["udid"], device["name"])' "$sdk" "$first" > /tmp/greywatch-devices
+          xcrun simctl shutdown "$first" || true
+          while read -r label udid device; do
+            echo "Checking $device"
+            xcodebuild test-without-building -project ios/KnightScroll.xcodeproj -scheme KnightScroll \
+              -destination "platform=iOS Simulator,id=$udid" \
+              -derivedDataPath DerivedData -parallel-testing-enabled NO \
+              -only-testing:KnightScrollUITests/KnightScrollUITests/testWatchfireRecoveryAndKingdomRepair \
+              -only-testing:KnightScrollUITests/KnightScrollUITests/testRestoredTownArmoryPracticeAndCharter \
+              -resultBundlePath "Greywatch${label}.xcresult" </dev/null
+            xcrun simctl shutdown "$udid" || true
+          done < /tmp/greywatch-devices
       - name: Upload simulator build
         uses: actions/upload-artifact@v4
         with:
@@ -82,4 +113,5 @@ jobs:
           path: |
             KnightScrollTests.xcresult
             GoogleDemo.xcresult
+            Greywatch*.xcresult
           if-no-files-found: ignore

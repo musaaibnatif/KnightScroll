@@ -81,6 +81,35 @@ final class KnightScrollUITests: XCTestCase {
         XCTAssertTrue(app.buttons["pause"].exists)
     }
 
+    func testRestoredTownArmoryPracticeAndCharter() {
+        let app = launch(["-ui-test-town"])
+        app.buttons["kingdom"].tap()
+        app.buttons["project-keep"].tap()
+        attachScreenshot("Greywatch — the Keep", app: app)
+        app.buttons["kingdom-tab-armory"].tap()
+        let seal = app.buttons["open-seal"]
+        XCTAssertTrue(seal.waitForExistence(timeout: 3))
+        seal.tap()
+        XCTAssertTrue(app.staticTexts["seal-reward"].waitForExistence(timeout: 3))
+        attachScreenshot("Greywatch — cosmetic unlock", app: app)
+        app.buttons["equip-cosmetic"].tap()
+        XCTAssertTrue(app.staticTexts["kingdom-wallet"].label.contains("3 seals"))
+        app.buttons["kingdom-tab-forge"].tap()
+        app.buttons["practice-falcon"].tap()
+        XCTAssertTrue(app.buttons["pause"].waitForExistence(timeout: 4))
+        attachScreenshot("Greywatch — Forge practice", app: app)
+        app.buttons["pause"].tap()
+        app.buttons["End run"].tap()
+        app.buttons["kingdom"].tap()
+        app.buttons["kingdom-tab-route"].tap()
+        app.buttons["district-crypt"].tap()
+        app.buttons["charter-riverGuard"].tap()
+        attachScreenshot("Greywatch — route choice", app: app)
+        app.buttons["kingdom-march"].tap()
+        XCTAssertTrue(app.buttons["pause"].waitForExistence(timeout: 4))
+        attachScreenshot("Greywatch — Crypt", app: app)
+    }
+
     func testHeldStrikeEarnsValorThroughTheTouchControls() {
         let app = launch(["-ui-test-combat"])
         app.buttons["start-run"].tap()

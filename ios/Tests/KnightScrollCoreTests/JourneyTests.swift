@@ -3,6 +3,19 @@ import XCTest
 @testable import KnightScrollCore
 
 final class JourneyTests: XCTestCase {
+    func testCaptainOffersAnAlternativeWhenOnlyOneTechniqueRemains() {
+        var game = GameSession(seed: 31, plan: RoadPlan())
+        game.techniques = [.falcon, .ironOath]
+        game.fire = FireOffer(index: 3, district: .wall, held: game.techniques, health: 100,
+                              seed: 31, reserved: nil, defeatedCaptain: true)
+        XCTAssertEqual(game.fire?.techniques, [.reaper])
+        XCTAssertFalse(game.chooseFire(.reaper, replacing: .falcon, shield: true))
+        XCTAssertTrue(game.chooseFire(nil, shield: true))
+        XCTAssertEqual(game.buffTicks[.shield], 600)
+        XCTAssertFalse(game.chooseFire(nil, shield: true))
+        XCTAssertEqual(game.techniques, [.falcon, .ironOath])
+    }
+
     func testWatchfireFreezesActionAndKeepsChoicesIndependentOfDrops() throws {
         let plan = RoadPlan(reserved: .falcon)
         var game = GameSession(seed: 9, plan: plan)
