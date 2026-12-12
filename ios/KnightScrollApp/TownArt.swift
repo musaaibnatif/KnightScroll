@@ -48,7 +48,7 @@ private enum TownPixels {
     private static let cache = NSCache<NSString, UIImage>()
 
     static func image(_ name: String, crop: CGRect?) -> UIImage? {
-        let key = (name + (crop.map { NSStringFromCGRect($0) } ?? "")) as NSString
+        let key = (name + (crop.map { NSCoder.string(for: $0) } ?? "")) as NSString
         if let cached = cache.object(forKey: key) { return cached }
         guard let path = Bundle.main.path(forResource: name, ofType: "png", inDirectory: "GameAssets"),
               let source = UIImage(contentsOfFile: path) else { return nil }
@@ -118,26 +118,68 @@ struct ResidentSprite: View {
     }
 }
 
+struct CharterBanner: View {
+    let banner: Banner
+
+    private var row: CGFloat {
+        switch banner.district {
+        case .wall: 192
+        case .gatehouse: 256
+        case .crypt: 320
+        }
+    }
+
+    var body: some View {
+        TownSprite(name: "castle", crop: CGRect(x: banner.charter == .highRoad ? 0 : 128,
+                                                y: row, width: 128, height: 48))
+            .frame(width: 40, height: 15)
+    }
+}
+
 /// A compact snapshot of the town for the existing title panel.
 struct GatePanorama: View {
     let kingdom: Kingdom
+
+    @ViewBuilder private func visitors(_ project: Project) -> some View {
+        switch project {
+        case .bridge where kingdom.jobs.contains(.bridge):
+            TownSprite(name: "orren").frame(width: 17, height: 26)
+                .scaleEffect(x: -1, y: 1).offset(x: -16)
+        case .ferry where kingdom.jobs.contains(.ferry):
+            TownSprite(name: "nell").frame(width: 18, height: 27)
+                .scaleEffect(x: -1, y: 1).offset(x: -16)
+        case .market where kingdom.parcelDelivered:
+            TownSprite(name: "cart").frame(width: 24, height: 24).offset(x: -14)
+            TownSprite(name: "ivo").frame(width: 19, height: 29)
+                .scaleEffect(x: -1, y: 1).offset(x: -21)
+        case .market where kingdom.jobs.contains(.ferry):
+            TownSprite(name: "cart").frame(width: 24, height: 24).offset(x: -14)
+        case .keep:
+            if let banner = kingdom.latestBanner {
+                CharterBanner(banner: banner).offset(y: -28)
+            }
+        default:
+            EmptyView()
+        }
+    }
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 0) {
             ForEach([Project.bridge, .ferry, .keep, .market, .forge], id: \.self) { project in
                 let built = kingdom.projects.contains(project)
-                ZStack(alignment: .bottomTrailing) {
+                ZStack(alignment: .bottom) {
                     ProjectIcon(project: project, built: built, size: project == .keep ? 42 : 34)
+                    if built { visitors(project) }
                     if built || (kingdom.crewRescued && (project == .bridge || project == .ferry)) {
                         TownSprite(name: project.resident.lowercased())
-                            .frame(width: 21, height: 32).offset(x: 11)
+                            .frame(width: 21, height: 32).offset(x: 17)
                     }
                 }
                 .frame(maxWidth: .infinity)
             }
         }
         .frame(maxWidth: 390)
-        .frame(height: 42)
+        .frame(height: 44)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Greywatch, \(kingdom.projects.count) of five projects built")
     }

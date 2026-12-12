@@ -199,9 +199,10 @@ private struct GameScreen: View {
         let town = game.kingdom
         if !town.crewRescued { return "Rescue the builders at 25m" }
         if town.projects.isEmpty { return "Your builders are home. Choose a crossing." }
-        if town.seals > 0 { return "Forge Seals in the Armory: \(town.seals)" }
+        if town.seals > 0 { return "Armory  /  \(town.seals) " + (town.seals == 1 ? "Forge Seal" : "Forge Seals") }
         let purpose = game.selectedCharter?.title ?? "Free march"
-        return "\(game.selectedDistrict.title)  /  \(purpose)  /  \(town.supplies) supplies"
+        let stock = town.supplies == 1 ? "1 supply" : "\(town.supplies) supplies"
+        return "\(game.selectedDistrict.title)  /  \(purpose)  /  \(stock)"
     }
 
     private var resultCard: some View {

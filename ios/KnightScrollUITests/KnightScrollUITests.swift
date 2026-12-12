@@ -51,7 +51,7 @@ final class KnightScrollUITests: XCTestCase {
         XCTAssertTrue(build.waitForExistence(timeout: 4))
         attachScreenshot("Greywatch — builders home", app: app)
         build.tap()
-        XCTAssertTrue(app.staticTexts["kingdom-wallet"].label.contains("1 supplies"))
+        XCTAssertTrue(app.staticTexts["kingdom-wallet"].label.contains("1 supply"))
         app.buttons["kingdom-tab-armory"].tap()
         attachScreenshot("Greywatch — Armory", app: app)
         app.buttons["kingdom-march"].tap()

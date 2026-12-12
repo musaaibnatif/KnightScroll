@@ -47,6 +47,13 @@ struct GreywatchView: View {
     let dismiss: () -> Void
     @State private var tab: Quarter = .town
 
+    private var wallet: String {
+        let supplies = game.kingdom.supplies
+        let seals = game.kingdom.seals
+        let stock = supplies == 1 ? "1 supply" : "\(supplies) supplies"
+        return stock + "  ·  " + (seals == 1 ? "1 seal" : "\(seals) seals")
+    }
+
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
@@ -59,7 +66,7 @@ struct GreywatchView: View {
                         .font(MarchStyle.font(19, relativeTo: .title2))
                         .foregroundStyle(MarchStyle.bright)
                         .accessibilityAddTraits(.isHeader)
-                    Text("\(game.kingdom.supplies) supplies  ·  \(game.kingdom.seals) seals")
+                    Text(wallet)
                         .font(MarchStyle.font(12, relativeTo: .caption)).foregroundStyle(MarchStyle.gilt)
                         .accessibilityIdentifier("kingdom-wallet")
                 }
@@ -209,7 +216,48 @@ private struct TownLedger: View {
             }
             .gatePlate()
             Text(townGoal).gateNote()
+            if project == .keep, realm.projects.contains(.keep) {
+                bannerHall
+            }
         }
+    }
+
+    private var bannerHall: some View {
+        VStack(spacing: 7) {
+            ForEach(District.allCases, id: \.self) { district in
+                HStack(spacing: 6) {
+                    Text(district.title).foregroundStyle(MarchStyle.gilt)
+                        .frame(width: 94, alignment: .leading)
+                    ForEach(Charter.allCases, id: \.self) { order in
+                        let banner = Banner(district: district, charter: order)
+                        let earned = realm.banners.contains(banner)
+                        let open = realm.availableDistricts.contains(district)
+                        let best = realm.bestDistance(for: banner)
+                        Button {
+                            game.selectedDistrict = district
+                            game.selectedCharter = order
+                            visit(.route)
+                        } label: {
+                            HStack(spacing: 6) {
+                                CharterBanner(banner: banner)
+                                    .saturation(earned ? 1 : 0).opacity(earned ? 1 : 0.45)
+                                VStack(spacing: 3) {
+                                    Text(order.title)
+                                    Text(open ? "Best \(best) m" : "Locked").gateNote()
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(GateKey(lit: earned))
+                        .disabled(!open)
+                        .accessibilityLabel(district.title + ", " + order.title)
+                        .accessibilityValue((earned ? "Banner won" : "Unclaimed") + ", best \(best) meters")
+                        .accessibilityIdentifier("banner-" + district.rawValue + "-" + order.rawValue)
+                    }
+                }
+            }
+        }
+        .gatePlate()
     }
 
     private var requirement: String? {
@@ -290,10 +338,14 @@ private struct RoadOrders: View {
             VStack(spacing: 4) {
                 Text(order?.title ?? "Free march")
                 if let order {
-                    let earned = realm.banners.contains(Banner(district: game.selectedDistrict, charter: order))
-                    Text(earned ? "Banner won" : "Unclaimed")
-                        .font(MarchStyle.font(11, relativeTo: .caption))
-                        .foregroundStyle(earned ? MarchStyle.goodHealth : MarchStyle.dim)
+                    let banner = Banner(district: game.selectedDistrict, charter: order)
+                    let earned = realm.banners.contains(banner)
+                    HStack(spacing: 4) {
+                        if earned { CharterBanner(banner: banner) }
+                        Text(earned ? "Banner won" : "Unclaimed")
+                            .font(MarchStyle.font(11, relativeTo: .caption))
+                            .foregroundStyle(earned ? MarchStyle.goodHealth : MarchStyle.dim)
+                    }
                 }
             }
             .frame(maxWidth: .infinity)
@@ -399,14 +451,16 @@ private struct ArmoryView: View {
     @ObservedObject var game: GameCoordinator
     @State private var selected: Cosmetic?
     @State private var revealed: Cosmetic?
+    @State private var showEquipped = true
     private var realm: Kingdom { game.kingdom }
     private var preview: Cosmetic {
         revealed ?? selected ?? realm.equipped.blade ?? .moonsteel
     }
     private var outfit: Outfit {
-        Outfit(blade: preview.slot == .blade ? preview : realm.equipped.blade,
-               mantle: preview.slot == .mantle ? preview : realm.equipped.mantle,
-               steps: preview.slot == .steps ? preview : realm.equipped.steps)
+        if showEquipped && realm.owned.contains(preview) { return realm.equipped }
+        return Outfit(blade: preview.slot == .blade ? preview : realm.equipped.blade,
+                      mantle: preview.slot == .mantle ? preview : realm.equipped.mantle,
+                      steps: preview.slot == .steps ? preview : realm.equipped.steps)
     }
 
     var body: some View {
@@ -426,6 +480,7 @@ private struct ArmoryView: View {
                             }
                             selected = preview
                             revealed = nil
+                            showEquipped = true
                         }
                         .buttonStyle(GateKey(lit: !wearing))
                         .accessibilityLabel((wearing ? "Remove " : "Equip ") + preview.title)
@@ -442,7 +497,11 @@ private struct ArmoryView: View {
                             .foregroundStyle(MarchStyle.bright)
                             .accessibilityIdentifier("seal-reward")
                         Text("Equip the new \(reward.slot.title.lowercased()) effect or keep your current look.").gateNote()
-                        Button("Keep current") { selected = nil; revealed = nil }
+                        Button("Keep current") {
+                            selected = nil
+                            revealed = nil
+                            showEquipped = true
+                        }
                             .buttonStyle(GateKey())
                             .accessibilityIdentifier("keep-cosmetic")
                     } else {
@@ -456,6 +515,7 @@ private struct ArmoryView: View {
                                     if let item = game.openSeal(choice: game.freePick ? preview : nil) {
                                         revealed = item
                                         selected = item
+                                        showEquipped = false
                                     }
                                 }
                                 .buttonStyle(GateKey(lit: true))
@@ -489,7 +549,10 @@ private struct ArmoryView: View {
         let owned = realm.owned.contains(item)
         let worn = realm.equipped[item.slot] == item
         let status = worn ? "Equipped" : (owned ? "Owned" : "Locked")
-        return Button { selected = item } label: {
+        return Button {
+            selected = item
+            showEquipped = false
+        } label: {
             VStack(spacing: 3) {
                 Text(item.title)
                 Text(status).font(MarchStyle.font(11, relativeTo: .caption))
@@ -552,9 +615,13 @@ struct WatchfireView: View {
                                 .accessibilityIdentifier("fire-skip")
                         }
                         if game.newMoonsteel {
-                            Text("Moonsteel equipped  ·  Your next swing glows blue.")
+                            Text(game.showEffects ? "Moonsteel equipped  ·  Your next swing glows blue."
+                                                  : "Moonsteel equipped  ·  Effects are off in Settings.")
                                 .foregroundStyle(MarchStyle.bright)
                                 .accessibilityIdentifier("moonsteel-unlocked")
+                        }
+                        if let reward = game.fireReward {
+                            Text(reward).foregroundStyle(MarchStyle.bright).accessibilityIdentifier("fire-reward")
                         }
                         if let pending, offer.held.count == 2 {
                             replace(pending, offer: offer)
@@ -600,10 +667,17 @@ struct WatchfireView: View {
                 .accessibilityIdentifier("fire-" + skill.rawValue)
             }
         }
-        if offer.recover {
-            Button("Recover \(min(25, 100 - game.run.health)) Vitality") { game.chooseFire(nil, heal: true) }
-                .buttonStyle(GateKey())
-                .accessibilityIdentifier("fire-heal")
+        HStack {
+            if offer.recover {
+                Button("Recover \(min(25, 100 - game.run.health)) Vitality") { game.chooseFire(nil, heal: true) }
+                    .buttonStyle(GateKey())
+                    .accessibilityIdentifier("fire-heal")
+            }
+            if offer.captainShield {
+                Button("Captain’s Shield  ·  10s") { game.chooseFire(nil, shield: true) }
+                    .buttonStyle(GateKey())
+                    .accessibilityIdentifier("fire-shield")
+            }
         }
     }
 

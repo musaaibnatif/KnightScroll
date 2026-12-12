@@ -39,6 +39,7 @@ final class GameCoordinator: ObservableObject {
     @Published private(set) var kingdom: Kingdom
     @Published private(set) var fire: FireOffer?
     @Published private(set) var newMoonsteel = false
+    @Published private(set) var fireReward: String?
     @Published private(set) var experiment: KingdomStudy.Experiment?
     @Published var selectedDistrict = District.wall
     @Published var selectedCharter: Charter?
@@ -559,9 +560,9 @@ extension GameCoordinator {
         practice(plan.reserved)
     }
 
-    func chooseFire(_ technique: Technique?, replacing: Technique? = nil, heal: Bool = false) {
+    func chooseFire(_ technique: Technique?, replacing: Technique? = nil, heal: Bool = false, shield: Bool = false) {
         guard phase == .watchfire, fire != nil,
-              scene.resolveFire(technique, replacing: replacing, heal: heal) else { return }
+              scene.resolveFire(technique, replacing: replacing, heal: heal, shield: shield) else { return }
         fire = nil
         newMoonsteel = false
         phase = .paused
@@ -574,13 +575,21 @@ extension GameCoordinator {
         for reward in rewards { updated.apply(reward) }
         guard kingdom != updated, updated.save(to: defaults) else { return }
         newMoonsteel = kingdom.moonsteelRank == 0 && updated.moonsteelRank == 1
+        var notices: [String] = []
+        if kingdom.seals < updated.seals { notices.append("Forge Seal earned") }
+        if rewards.contains(.delivery) { notices.append("Ration in the next guarded chest") }
+        if let banner = updated.latestBanner, rewards.contains(.banner(banner)) {
+            notices.append(banner.charter.title + " banner won")
+        }
+        fireReward = notices.isEmpty ? nil : notices.joined(separator: "  /  ")
         if !kingdom.crewRescued && updated.crewRescued {
             scene.announce("Mara and Ivo rescued  +2")
         } else if updated.supplies > kingdom.supplies && !rewards.contains(where: {
             if case .fire = $0 { return true }
             return false
         }) {
-            scene.announce("+\(updated.supplies - kingdom.supplies) supplies")
+            let amount = updated.supplies - kingdom.supplies
+            scene.announce(amount == 1 ? "+1 supply" : "+\(amount) supplies")
         }
         kingdom = updated
         scene.dress(kingdom)

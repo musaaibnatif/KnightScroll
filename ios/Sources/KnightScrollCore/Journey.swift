@@ -6,6 +6,7 @@ public struct FireOffer: Equatable, Sendable {
     public let held: [Technique]
     public let techniques: [Technique]
     public let recover: Bool
+    public let captainShield: Bool
 
     init(index: Int, district: District, held: [Technique], health: Int,
          seed: UInt64, reserved: Technique?, defeatedCaptain: Bool) {
@@ -24,7 +25,11 @@ public struct FireOffer: Equatable, Sendable {
             roll = WorldGenerator.mix(roll)
             ordered.append(available.remove(at: Int(roll % UInt64(available.count))))
         }
-        techniques = Array(ordered.prefix((recover ? 1 : 2) + (defeatedCaptain ? 1 : 0)))
+        let standardCount = health < 100 ? 1 : 2
+        // At two held techniques there's only one unowned technique. The
+        // captain still grants an extra option when no distinct one remains.
+        captainShield = defeatedCaptain && ordered.count <= standardCount
+        techniques = Array(ordered.prefix(standardCount + (defeatedCaptain ? 1 : 0)))
     }
 }
 
@@ -76,8 +81,10 @@ public struct Journey: Equatable, Sendable {
 extension GameSession {
     /// Invalid or duplicate actions leave the simulation paused or unchanged.
     @discardableResult
-    public mutating func chooseFire(_ technique: Technique?, replacing: Technique? = nil, heal: Bool = false) -> Bool {
+    public mutating func chooseFire(_ technique: Technique?, replacing: Technique? = nil, heal: Bool = false,
+                                    shield: Bool = false) -> Bool {
         guard let offer = fire, offer.held == techniques else { return false }
+        if shield && (!offer.captainShield || technique != nil || heal || replacing != nil) { return false }
         if let technique {
             guard !heal, offer.techniques.contains(technique), !techniques.contains(technique) else { return false }
             if techniques.count >= 2 {
@@ -93,6 +100,7 @@ extension GameSession {
         }
         events.removeAll(keepingCapacity: true)
         if heal { self.heal(25) }
+        if shield { grantExit(.shield) }
         fire = nil
         return true
     }

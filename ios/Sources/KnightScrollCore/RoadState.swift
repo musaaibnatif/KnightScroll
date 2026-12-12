@@ -30,7 +30,7 @@ public struct RoadState: Sendable {
     private var failedBridge = false
     private var spentTrip = 0
     private var trip: Int?
-    private var boarding = false
+    private var boardingX: Double?
     private var leftEdgeGrace = 0
     private var queuedJump = 0
     private var safeX = GameSession.startX
@@ -170,26 +170,27 @@ public struct RoadState: Sendable {
         guard number > spentTrip, number == 1 ? crossing == nil : plan.hasSecondFerry else { return }
         let post = number == 1 ? Self.firstPost : Self.secondPost
         guard abs(x - post) < 900 else { return }
-        deck = ferry(at: origin + post - 440)
+        deck = ferry(at: origin + post - 300)
         // Accept Left just after takeoff as well as simultaneous Left + Jump.
         // Merely backing up on the street never boards a ferry.
         guard abs(x - post) <= Self.postRadius, input.move < 0, player.velocityY >= 5,
               player.y < 65 else { return }
         trip = number
         spentTrip = number
-        boarding = true
+        boardingX = player.x
     }
 
     private mutating func sail(trip number: Int, deck current: Surface, player: inout Fighter,
                                enemies: inout [Fighter], input: GameInput) {
-        let speed = boarding ? 0 : Self.sailSpeed
+        let speed = boardingX != nil ? 0 : Self.sailSpeed
         let next = ferry(at: current.startX + speed)
         deck = next
-        if boarding {
+        if let approach = boardingX {
             // Guide the existing jump onto the moored vessel even if the
             // movement key was released as soon as the player took off.
             let landing = current.startX + 105
-            player.x = max(landing, player.x - 16)
+            player.x = max(landing, approach - 13)
+            boardingX = player.x
         } else {
             player.x += speed
             for index in enemies.indices where isDeckEnemy(enemies[index].id) {
@@ -208,8 +209,8 @@ public struct RoadState: Sendable {
         player.grounded = player.y == next.y
         if player.grounded {
             player.velocityY = 0
-            if boarding {
-                boarding = false
+            if boardingX != nil {
+                boardingX = nil
                 player.facing = 1
                 let ids = number == 1 ? [14] : [62, 63]
                 for (offset, localID) in ids.enumerated() {
@@ -232,7 +233,7 @@ public struct RoadState: Sendable {
     private mutating func leaveDeck(player: inout Fighter, enemies: inout [Fighter]) {
         trip = nil
         deck = nil
-        boarding = false
+        boardingX = nil
         enemies.removeAll { isDeckEnemy($0.id) }
         player.y = max(0, player.y)
         if player.y == 0 && player.velocityY <= 0 {

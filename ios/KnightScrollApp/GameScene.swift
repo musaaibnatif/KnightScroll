@@ -140,8 +140,8 @@ final class GameScene: SKScene {
         return grantedShield
     }
 
-    func resolveFire(_ technique: Technique?, replacing: Technique?, heal: Bool) -> Bool {
-        guard session.chooseFire(technique, replacing: replacing, heal: heal) else { return false }
+    func resolveFire(_ technique: Technique?, replacing: Technique?, heal: Bool, shield: Bool) -> Bool {
+        guard session.chooseFire(technique, replacing: replacing, heal: heal, shield: shield) else { return false }
         for event in session.events { show(event) }
         previousStatus = nil
         return true
@@ -262,6 +262,8 @@ final class GameScene: SKScene {
             }
             let deathFrame: Int? = fighter.id == session.player.id && session.endReason != nil ? defeatTicks / 4 : nil
             node.draw(fighter, deathFrame: deathFrame, art: art)
+            let distant = session.road.onFerry && fighter.id != session.player.id && !session.road.isDeckEnemy(fighter.id)
+            node.root.alpha = distant ? 0.18 : 1
             if fighter.id == session.player.id {
                 wardrobe.draw(parent: node.root, fighter: fighter, tick: session.tick,
                               outfit: showEffects ? outfit : Outfit(), rank: rank, art: art)

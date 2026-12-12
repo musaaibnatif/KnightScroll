@@ -1,5 +1,7 @@
 import KnightScrollCore
 import SpriteKit
+import UIKit
+import UIKit
 
 /// Landmarks share the simulation's section lifetime. Only the boat moves
 /// every tick. A fire, rescue or opened vault invalidates its own room.
@@ -123,8 +125,9 @@ final class RoadScenery {
             caravan(group, x: cartX)
             sign("Mara + Ivo", group, x: cartX, y: 122)
         }
-        if (slot == 1 || slot == 2) && plan.projects.contains(.bridge)
-            || (slot == 7 || slot == 8) && plan.hasSecondFerry {
+        let firstSpan = (slot == 1 || slot == 2) && plan.projects.contains(.bridge)
+        let returnSpan = (slot == 7 || slot == 8) && plan.hasSecondFerry
+        if firstSpan || returnSpan {
             for step in section.surfaces where step.oneWay {
                 walkway(step, in: group, start: start)
             }
@@ -221,11 +224,19 @@ final class RoadScenery {
         sprite(.pole, group, x, 0, 25, 145, z: -6)
         sprite(.asset("torch"), group, x, 110, 26, 82, z: -5)
         if state.docked {
-            sign("Jump left  /  Ferry", group, x: x - 167, y: 212, color: 0x8deafa)
+            let ferryX = state.crossingOpen ? x - 167 : x
+            sign("Jump left / Ferry", group, x: ferryX, y: 218, color: 0x8deafa)
+            sign(state.crossingOpen ? "Clear deck for Shield" : "Fight the pair", group,
+                 x: ferryX, y: 194, color: 0xeffaff, size: 17)
         }
         if state.crossingOpen {
-            if bridge { sign("Jump right  /  Bridge", group, x: x + 172, y: 212) }
-            sign("Walk right  /  Street", group, x: x, y: 252, color: 0xfff5de)
+            if bridge {
+                sign("Jump right / Bridge", group, x: x + 172, y: 218)
+                sign("Cross for Speed", group, x: x + 172, y: 194, color: 0xfff5de, size: 17)
+            }
+            let streetY = (state.docked || bridge) ? 279.0 : 218.0
+            sign("Walk right / Street", group, x: x, y: streetY, color: 0xffae82)
+            sign("Beat pair for Damage", group, x: x, y: streetY - 24, color: 0xfff5de, size: 17)
         }
     }
 
@@ -254,7 +265,8 @@ final class RoadScenery {
             boat = hull
         }
         boat?.position = CGPoint(x: deck.startX, y: deck.y)
-        if let frame = texture(.ship(tick / 12 % 3)), sail?.texture !== frame {
+        let index = UIAccessibility.isReduceMotionEnabled ? 0 : tick / 12 % 3
+        if let frame = texture(.ship(index)), sail?.texture !== frame {
             sail?.texture = frame
         }
     }
@@ -268,8 +280,9 @@ final class RoadScenery {
         }
     }
 
-    private func sign(_ text: String, _ group: SKNode, x: Double, y: Double, color: UInt32 = 0xffd375) {
-        let label = outlinedLabel(text, size: 21, color: color)
+    private func sign(_ text: String, _ group: SKNode, x: Double, y: Double,
+                      color: UInt32 = 0xffd375, size: CGFloat = 21) {
+        let label = outlinedLabel(text, size: size, color: color)
         label.position = CGPoint(x: x, y: y)
         label.zPosition = -1.5
         group.addChild(label)
