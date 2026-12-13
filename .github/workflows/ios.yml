@@ -17,7 +17,7 @@ permissions:
 jobs:
   tests:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 48
     steps:
       - uses: actions/checkout@v4
       - name: Test game rules
@@ -96,6 +96,10 @@ jobs:
             xcodebuild test-without-building -project ios/KnightScroll.xcodeproj -scheme KnightScroll \
               -destination "platform=iOS Simulator,id=$udid" \
               -derivedDataPath DerivedData -parallel-testing-enabled NO \
+              -only-testing:KnightScrollUITests/KnightScrollUITests/testSimpleFirstRun \
+              -only-testing:KnightScrollUITests/KnightScrollUITests/testSimpleResultsAndBuilding \
+              -only-testing:KnightScrollUITests/KnightScrollUITests/testSimpleCrossing \
+              -only-testing:KnightScrollUITests/KnightScrollUITests/testSimpleSealChoices \
               -only-testing:KnightScrollUITests/KnightScrollUITests/testWatchfireRecoveryAndKingdomRepair \
               -only-testing:KnightScrollUITests/KnightScrollUITests/testRestoredTownArmoryPracticeAndCharter \
               -only-testing:KnightScrollUITests/KnightScrollUITests/testBestiaryDrillsBeforeRestoringTown \

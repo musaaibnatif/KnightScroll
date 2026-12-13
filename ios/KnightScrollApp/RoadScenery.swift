@@ -10,6 +10,7 @@ final class RoadScenery {
     private var sections: [Int: (state: State, node: SKNode)] = [:]
     private var textures: [Tile: SKTexture] = [:]
     private var art: GameArt?
+    private var signsVisible = true
     private var boat: SKNode?
     private var sail: SKSpriteNode?
 
@@ -32,6 +33,7 @@ final class RoadScenery {
 
     func draw(_ session: GameSession, art: GameArt) {
         guard let plan = session.plan else { return }
+        signsVisible = !plan.simpleControls
         if self.art !== art {
             reset()
             textures.removeAll()
@@ -119,9 +121,17 @@ final class RoadScenery {
                 sprite(.asset("cart"), group, fireX + 230, 0, 108, 108, z: -3)
             }
         }
+        if index == 0 && plan.learnControls {
+            sprite(.asset("cart"), group, GameSession.lessonCartX, 0, 90, 90, z: -3)
+        }
         if state.stranded {
             let cartX = GameSession.startX + 25 * GameSession.pointsPerMeter
-            caravan(group, x: cartX)
+            if plan.learnControls {
+                resident(.bridge, group, x: cartX - 42)
+                resident(.ferry, group, x: cartX + 42, lookingLeft: true)
+            } else {
+                caravan(group, x: cartX)
+            }
             sign("Mara + Ivo", group, x: cartX, y: 122)
         }
         let firstSpan = (slot == 1 || slot == 2) && plan.projects.contains(.bridge)
@@ -281,6 +291,7 @@ final class RoadScenery {
 
     private func sign(_ text: String, _ group: SKNode, x: Double, y: Double,
                       color: UInt32 = 0xffd375, size: CGFloat = 21) {
+        guard signsVisible else { return }
         let label = outlinedLabel(text, size: size, color: color)
         label.position = CGPoint(x: x, y: y)
         label.zPosition = -1.5

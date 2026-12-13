@@ -155,7 +155,7 @@ public struct Fighter: Equatable, Sendable {
     }
 
     init(id: Int, x: Double, isElite: Bool = false, tier: Int = 0,
-         role: EnemyRole = .skeleton, captainRushFirst: Bool = false) {
+         role: EnemyRole = .skeleton, captainRushFirst: Bool = false, training: Bool = false) {
         self.id = id
         self.x = x
         self.spawnX = x
@@ -164,7 +164,8 @@ public struct Fighter: Equatable, Sendable {
         self.role = role
         rushStance = role == .rusher || (role == .captain && captainRushFirst)
         facing = id == -1 ? 1 : -1
-        maxHealth = id == -1 ? 100 : Int(Double(isElite ? 70 : role.baseHealth) * (1 + 0.2 * Double(tier)))
+        let healthScale = 1 + 0.2 * Double(tier)
+        maxHealth = id == -1 ? 100 : training ? 13 : Int(Double(isElite ? 70 : role.baseHealth) * healthScale)
         health = maxHealth
     }
 
@@ -350,10 +351,10 @@ public struct GameSession {
 
     public mutating func step(_ input: GameInput) {
         events.removeAll(keepingCapacity: true)
-        guard endReason == nil, fire == nil, !journey.practiceComplete else { return }
+        guard endReason == nil, fire == nil, !journey.practiceComplete, crossingOptions.isEmpty else { return }
         tick += 1
         player.advance()
-        movePlayer(input)
+        movePlayer(plan?.simpleControls == true ? runnerInput(input) : input)
         distance = max(distance, player.x - Self.startX)
         streamWorld()
         if !firstEncounterStarted, let firstSpawnX, player.x >= firstSpawnX - firstAlertRange {
@@ -396,7 +397,7 @@ public struct GameSession {
         // original grounded attack commitment and lock facing through a swing.
         let jumpingStrike = plan != nil && player.visualPose == .attack && (input.jump || !player.grounded)
         if player.canMove || jumpingStrike {
-            if axis != 0 && !jumpingStrike { player.facing = axis < 0 ? -1 : 1 }
+            if plan?.simpleControls != true && axis != 0 && !jumpingStrike { player.facing = axis < 0 ? -1 : 1 }
             if input.jump && player.grounded { player.velocityY = 11 }
             let speed = buffTicks[.speed] != nil
             let oldX = player.x
@@ -444,7 +445,8 @@ public struct GameSession {
         for section in sections {
             for spawn in section.enemies where spawn.x > spawnFrontier && spawn.x <= ahead {
                 var fighter = Fighter(id: spawn.id, x: spawn.x, isElite: spawn.isElite, tier: spawn.tier,
-                                      role: spawn.role, captainRushFirst: plan?.captain == .defeated)
+                                      role: spawn.role, captainRushFirst: plan?.captain == .defeated,
+                                      training: spawn.id == 0 && plan?.learnControls == true)
                 fighter.y = spawn.y
                 enemies.append(fighter)
             }
@@ -586,8 +588,24 @@ public struct GameSession {
             return
         }
         enemy.advance()
+        if enemy.id == 0 && plan?.learnControls == true {
+            // A single tap always defeats the training skeleton. It reacts
+            // when the knight approaches, but cannot attack a waiting child.
+            if firstEncounterStarted && !enemy.noticed && enemy.canMove {
+                enemy.noticed = true
+                enemy.enter(.react)
+            }
+            enemies[i] = enemy
+            return
+        }
         if let pattern = enemy.role.pattern, enemy.health > 0 {
             enemy.updateCreature(toward: player, inLane: road.canInteract(with: enemy.id), attack: pattern)
+            if plan?.simpleControls == true && enemy.role == .skull &&
+                enemy.action == .windup && enemy.actionTicks == 0 {
+                // Aim at the runner's projected path. Keep the dive locked
+                // after this tick so it cannot chase a successful dodge.
+                enemy.leapStride *= 0.25
+            }
             if enemy.role == .mage {
                 updateSpell(&enemy)
                 enemies[i] = enemy
@@ -743,6 +761,11 @@ public struct GameSession {
     }
 
     #if DEBUG
+    public mutating func prepareForUITestCrossing() {
+        player.x = RoadState.firstPost - 10
+        enemies.removeAll()
+    }
+
     public mutating func prepareForUITestWatchfire() {
         player.x = Self.startX + 120 * Self.pointsPerMeter
         player.health = 72

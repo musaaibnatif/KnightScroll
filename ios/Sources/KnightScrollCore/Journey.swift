@@ -31,6 +31,17 @@ public struct FireOffer: Equatable, Sendable {
         captainShield = defeatedCaptain && ordered.count <= standardCount
         techniques = Array(ordered.prefix(standardCount + (defeatedCaptain ? 1 : 0)))
     }
+
+    /// An automatic stop spends exactly one offer and never replaces an equipped skill.
+    /// Use the same seeded order as the manual menu, independent of combat and cosmetics.
+    public func automaticChoice(reserved: Technique?) -> (technique: Technique?, heal: Bool, shield: Bool) {
+        if index == 1, held.count < 2, let reserved, techniques.contains(reserved) {
+            return (reserved, false, false)
+        }
+        if recover { return (nil, true, false) }
+        if held.count < 2, let skill = techniques.first { return (skill, false, false) }
+        return (nil, false, captainShield)
+    }
 }
 
 /// Per-attempt state. The previous district's encounter IDs are discarded at its
@@ -181,7 +192,7 @@ extension GameSession {
                 if journey.kills.isSuperset(of: [8, 9]) { grantExit(.damage) }
                 if !plan.projects.isEmpty && journey.streetCleave { events.append(.progress(.job(.street))) }
             }
-            if lane != .street {
+            if lane == .bridge || (lane == .ferry && (!plan.simpleControls || journey.firstDeck)) {
                 journey.parcel = plan.projects.contains(.market)
                 journey.crewSafe = plan.projects.isSuperset(of: [.bridge, .ferry])
             }
@@ -253,6 +264,9 @@ extension GameSession {
         }
         if !plan.crewRescued && !journey.rescued { return "Rescue the builders at 25m" }
         if !journey.crossed && x < 2_050 && x > 1_030 {
+            if plan.simpleControls, plan.projects.contains(.bridge) || plan.projects.contains(.ferry) {
+                return "Tap a path"
+            }
             if plan.projects.isSuperset(of: [.bridge, .ferry]) { return "Jump left to sail, right to climb" }
             if plan.projects.contains(.bridge) { return "Jump right at the bridge" }
             if plan.projects.contains(.ferry) { return "Jump left at the pier" }

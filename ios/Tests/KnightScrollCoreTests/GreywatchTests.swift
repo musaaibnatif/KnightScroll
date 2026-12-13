@@ -150,11 +150,12 @@ final class GreywatchTests: XCTestCase {
 
     func testDrawsCannotDuplicateOrSpendAnInvalidChoiceAndSaveBeforeEquip() throws {
         try withDefaults { defaults in
-            var town = town(fires: 24)
-            XCTAssertEqual(town.seals, 8)
-            for draw in 1...8 {
+            let size = Cosmetic.collection.count
+            var town = town(fires: size * 3)
+            XCTAssertEqual(town.seals, size)
+            for draw in 1...size {
                 let pool = town.remaining
-                XCTAssertEqual(pool.count, 9 - draw)
+                XCTAssertEqual(pool.count, size - draw + 1)
                 XCTAssertFalse(pool.contains(.moonsteel))
                 let isPick = draw == 3 || draw == 6
                 XCTAssertEqual(town.freePick, isPick)
@@ -173,7 +174,7 @@ final class GreywatchTests: XCTestCase {
                 town = Kingdom.load(from: defaults)
                 XCTAssertEqual(town.equipped, previous)
                 XCTAssertFalse(town.remaining.contains(reward))
-                XCTAssertEqual(town.seals, 8 - draw)
+                XCTAssertEqual(town.seals, size - draw)
                 XCTAssertTrue(town.equip(reward))
                 for slot in CosmeticSlot.allCases {
                     XCTAssertEqual(town.equipped[slot], slot == reward.slot ? reward : previous[slot])

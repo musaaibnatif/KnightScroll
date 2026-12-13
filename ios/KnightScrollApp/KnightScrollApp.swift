@@ -15,7 +15,7 @@ struct KnightScrollApp: App {
 }
 
 // Keep the original square, gilt-edged keys. Invert the main action for contrast.
-private struct MenuAction: ButtonStyle {
+struct MenuAction: ButtonStyle {
     var prominent = false
     @Environment(\.isEnabled) private var enabled
 
@@ -67,71 +67,17 @@ private struct GameScreen: View {
             GameCanvas(scene: game.scene)
                 .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
 
-            switch game.phase {
-            case .title:
-                MarchStyle.void.opacity(0.42).ignoresSafeArea()
-                if showSettings {
+            if showSettings && game.phase == .title {
+                MarchStyle.void.opacity(0.72).ignoresSafeArea()
+                if !game.simpleControls && game.hasStudySettings {
                     PlaytestSettings(game: game) { showSettings = false }
                 } else {
-                    CenteredMenu { titlePanel }
-                        .onAppear { game.enableAdChoices() }
+                    SimpleSettings(game: game) { showSettings = false }
                 }
-            case .town:
-                GreywatchView(game: game, dismiss: game.leaveTown)
-            case .watchfire:
-                WatchfireView(game: game)
-            case .practiceResult:
-                MarchStyle.void.opacity(0.78).ignoresSafeArea()
-                CenteredMenu {
-                    Text(game.run.defeat == nil ? "DRILL COMPLETE" : "TRY THE DRILL AGAIN")
-                        .font(MarchStyle.font(25, relativeTo: .title))
-                    Text("Practice leaves your scores, supplies and fires unchanged.")
-                        .foregroundStyle(MarchStyle.dim)
-                    HStack {
-                        Button("Again") { game.repeatPractice() }.buttonStyle(MenuAction())
-                        Button("Kingdom") { game.visitTown() }.buttonStyle(MenuAction(prominent: true))
-                        Button("Menu") { game.returnToTitle() }.buttonStyle(MenuAction())
-                    }
-                }
-            case .playing:
-                MarchHUD(game: game)
-            case .paused:
-                MarchHUD(game: game).allowsHitTesting(false).accessibilityHidden(true)
-                MarchStyle.void.opacity(160.0 / 255).ignoresSafeArea()
-                CenteredMenu { pausePanel }
-            case .result:
-                MarchStyle.void.opacity(200.0 / 255).ignoresSafeArea()
-                VStack(spacing: 0) {
-                    CenteredMenu {
-                        Text("YOU HAVE FALLEN").font(MarchStyle.font(31, relativeTo: .largeTitle))
-                            .foregroundStyle(MarchStyle.rune)
-                            .accessibilityAddTraits(.isHeader)
-                        if let reason = game.run.defeat { Text(reason).accessibilityIdentifier("defeat-reason") }
-                        resultCard
-                        if !game.playtestEnabled && !returnPrompt.isEmpty {
-                            Text(returnPrompt).foregroundStyle(MarchStyle.bright)
-                                .accessibilityIdentifier("return-prompt")
-                        }
-                        if game.canWatchRevive {
-                            Button("Watch ad · Revive with 50 Vitality") { game.watchRevive() }
-                                .buttonStyle(MenuAction())
-                                .disabled(game.adBusy)
-                                .accessibilityIdentifier("reward-revive")
-                                .accessibilityHint("Available once per march.")
-                                .onAppear { game.sawAdOffer(.revive) }
-                        }
-                        adNotice
-                        if let title = game.featTitle { feat(title) }
-                        if game.playtestEnabled { PlaytestFeedback(game: game) }
-                    }
-                    // Retry stays in place while a long summary or survey scrolls.
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 9) { resultButtons }.fixedSize()
-                        ScrollView(.horizontal) { HStack(spacing: 9) { resultButtons }.fixedSize() }
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(.horizontal, 14).padding(.vertical, 6)
-                }
+            } else if game.simpleControls {
+                simpleScreen
+            } else {
+                classicScreen
             }
         }
         .font(MarchStyle.font(14))
@@ -142,6 +88,88 @@ private struct GameScreen: View {
         .statusBarHidden()
         .onAppear { game.enableAdChoices() }
         .onChange(of: scenePhase) { _, next in game.handle(next) }
+    }
+
+    @ViewBuilder private var simpleScreen: some View {
+        switch game.phase {
+        case .title, .practiceResult, .result:
+            SimpleLanding(game: game) { showSettings = true }
+        case .playing:
+            MarchHUD(game: game)
+        case .paused:
+            MarchStyle.void.opacity(0.66).ignoresSafeArea()
+            SimplePause(game: game)
+        case .town:
+            SimpleTown(game: game, dismiss: game.leaveTown)
+        case .watchfire:
+            // Automatic resolution normally happens in the same tick.
+            WatchfireView(game: game)
+        }
+    }
+
+    @ViewBuilder private var classicScreen: some View {
+        switch game.phase {
+        case .title:
+            MarchStyle.void.opacity(0.42).ignoresSafeArea()
+            CenteredMenu { titlePanel }
+                .onAppear { game.enableAdChoices() }
+        case .town:
+            GreywatchView(game: game, dismiss: game.leaveTown)
+        case .watchfire:
+            WatchfireView(game: game)
+        case .practiceResult:
+            MarchStyle.void.opacity(0.78).ignoresSafeArea()
+            CenteredMenu {
+                Text(game.run.defeat == nil ? "DRILL COMPLETE" : "TRY THE DRILL AGAIN")
+                    .font(MarchStyle.font(25, relativeTo: .title))
+                Text("Practice leaves your scores, supplies and fires unchanged.")
+                    .foregroundStyle(MarchStyle.dim)
+                HStack {
+                    Button("Again") { game.repeatPractice() }.buttonStyle(MenuAction())
+                    Button("Kingdom") { game.visitTown() }.buttonStyle(MenuAction(prominent: true))
+                    Button("Menu") { game.returnToTitle() }.buttonStyle(MenuAction())
+                }
+            }
+        case .playing:
+            MarchHUD(game: game)
+        case .paused:
+            MarchHUD(game: game).allowsHitTesting(false).accessibilityHidden(true)
+            MarchStyle.void.opacity(160.0 / 255).ignoresSafeArea()
+            CenteredMenu { pausePanel }
+        case .result:
+            MarchStyle.void.opacity(200.0 / 255).ignoresSafeArea()
+            VStack(spacing: 0) {
+                CenteredMenu {
+                    Text("YOU HAVE FALLEN").font(MarchStyle.font(31, relativeTo: .largeTitle))
+                        .foregroundStyle(MarchStyle.rune)
+                        .accessibilityAddTraits(.isHeader)
+                    if let reason = game.run.defeat { Text(reason).accessibilityIdentifier("defeat-reason") }
+                    resultCard
+                    if !game.playtestEnabled && !returnPrompt.isEmpty {
+                        Text(returnPrompt).foregroundStyle(MarchStyle.bright)
+                            .accessibilityIdentifier("return-prompt")
+                    }
+                    if game.canWatchRevive {
+                        Button("Watch ad · Revive with 50 Vitality") { game.watchRevive() }
+                            .buttonStyle(MenuAction())
+                            .disabled(game.adBusy)
+                            .accessibilityIdentifier("reward-revive")
+                            .accessibilityHint("Available once per march.")
+                            .onAppear { game.sawAdOffer(.revive) }
+                    }
+                    adNotice
+                    if let title = game.featTitle { feat(title) }
+                    if game.playtestEnabled { PlaytestFeedback(game: game) }
+                }
+                // Retry stays in place while a long summary or survey scrolls.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 9) { resultButtons }.fixedSize()
+                    ScrollView(.horizontal) { HStack(spacing: 9) { resultButtons }.fixedSize() }
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 6)
+            }
+        }
     }
 
     private var titlePanel: some View {
@@ -404,6 +432,10 @@ private struct PlaytestSettings: View {
                 VStack(spacing: 9) {
                     Text("SETTINGS").font(MarchStyle.font(27, relativeTo: .title))
                         .accessibilityLabel("Settings").accessibilityAddTraits(.isHeader)
+                    if game.canSwitchControls {
+                        Toggle("Auto-run", isOn: Binding(get: { game.simpleControls }, set: game.setSimpleControls))
+                            .frame(minHeight: 44).padding(.horizontal, 8).accessibilityIdentifier("simple-controls")
+                    }
                     Toggle("Knight effects", isOn: $game.showEffects)
                         .frame(minHeight: 44).padding(.horizontal, 8)
                     HStack(spacing: 24) {

@@ -32,10 +32,34 @@ struct RunDisplay: Equatable {
     var strikeHint = false
     var cooldownReady = true
     var kills = 0
+    var demo: RunnerLesson?
+    var crossings: [Crossing] = []
 }
 
 @MainActor
 final class GameCoordinator: ObservableObject {
+    // Only the control preference is migrated. The existing kingdom, outfits and records
+    // stay in their original stores, including when returning to manual controls.
+    @Published private(set) var simpleControls: Bool
+    private static let controlsKey = "march.simpleControls"
+    private static let learnedKey = "march.learnedControls"
+    private let classicServices: Bool
+    var hasStudySettings: Bool { classicServices || study != nil || experiment != nil || hasLegacyReport }
+    var canSwitchControls: Bool { phase == .title && !adBusy && !playtestEnabled && experiment == nil }
+    var gainedSupplies: Int { max(0, kingdom.lifetimeSupplies - startingSupplies) }
+    var gainedSeals: Int { max(0, kingdom.seals - startingSeals) }
+
+    func setSimpleControls(_ enabled: Bool) {
+        guard canSwitchControls, enabled != simpleControls else { return }
+        if enabled {
+            ads.stop()
+            adNotice = nil
+        }
+        defaults.set(enabled, forKey: Self.controlsKey)
+        simpleControls = enabled
+        enableAdChoices()
+    }
+
     @Published private(set) var kingdom: Kingdom
     @Published private(set) var fire: FireOffer?
     @Published private(set) var newMoonsteel = false
@@ -70,7 +94,7 @@ final class GameCoordinator: ObservableObject {
     private var startingSeals = 0
     private var startedWithCrew = false
     var isPractice: Bool { plan?.practice == true }
-    var freePick: Bool { kingdom.freePick || research.directPicks }
+    var freePick: Bool { simpleControls || kingdom.freePick || research.directPicks }
     var canStudyRepair: Bool { !kingdom.crewRescued && lastOpening == nil && bestMeters == 0 && bestScore == 0 }
     var gateChanged: Bool { plan?.projects != kingdom.projects }
     var homecoming: String {
@@ -122,7 +146,7 @@ final class GameCoordinator: ObservableObject {
         return ads.isConfigured && publisherReportURL != nil && privacyPolicyURL != nil
         #endif
     }
-    private var adsEnabled: Bool { adsAvailableForBuild && !playtestEnabled && experiment == nil }
+    private var adsEnabled: Bool { classicServices && !simpleControls && adsAvailableForBuild && !playtestEnabled && experiment == nil }
     var canWatchRevive: Bool { eligible(.revive) && ads.isReady && !adBusy }
     var canWatchSupplies: Bool { eligible(.supplies) && ads.isReady && !adBusy }
 
@@ -154,10 +178,15 @@ final class GameCoordinator: ObservableObject {
     }
 
     init(defaults: UserDefaults = .standard) {
+        // Switching to four buttons must never opt a family into ads or research.
+        // The legacy ad demo and study enrollment are available in a separate QA launch.
         #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        let simpleFixture = args.contains("-ui-test-simple")
+        let classicFixture = args.contains("-ui-test-classic") && !simpleFixture
         let testSuite = "com.knightscroll.GreywatchUITest"
-        let townFixture = ProcessInfo.processInfo.arguments.contains("-ui-test-town")
-        let isolated = townFixture || ProcessInfo.processInfo.arguments.contains("-ui-test-watchfire")
+        let townFixture = args.contains("-ui-test-town") || args.contains("-ui-test-crossing")
+        let isolated = simpleFixture || townFixture || ProcessInfo.processInfo.arguments.contains("-ui-test-watchfire")
             || ProcessInfo.processInfo.arguments.contains("-ui-test-bestiary")
         let defaults = isolated ? (UserDefaults(suiteName: testSuite) ?? defaults) : defaults
         if isolated { defaults.removePersistentDomain(forName: testSuite) }
@@ -174,7 +203,17 @@ final class GameCoordinator: ObservableObject {
             town.apply(.banner(Banner(district: .wall, charter: .highRoad)))
             town.save(to: defaults)
         }
+        if simpleFixture && (townFixture || args.contains("-ui-test-watchfire") || args.contains("-ui-test-result")) {
+            defaults.set(true, forKey: Self.learnedKey)
+        }
+        #else
+        let classicFixture = false
+        let simpleFixture = false
         #endif
+        self.classicServices = classicFixture
+        let existing = defaults.object(forKey: "march.lastOpening") != nil ||
+            defaults.object(forKey: Self.distanceKey) != nil || defaults.object(forKey: Self.scoreKey) != nil
+        let useSimple = (defaults.object(forKey: Self.controlsKey) as? Bool) ?? !existing
         self.defaults = defaults
         self.kingdom = Kingdom.load(from: defaults)
         self.research = KingdomStudy(defaults: defaults)
@@ -192,7 +231,13 @@ final class GameCoordinator: ObservableObject {
         featCompleted = defaults.bool(forKey: Self.pendingFeatKey)
         study = recorder.study
         hasLegacyReport = recorder.hasLegacyReport
-        ads.canPresentConsent = { [weak self] in self?.phase == .title && self?.adBusy == false }
+        let hasPlaytest = recorder.study != nil
+        let hasExperiment = research.experiment != nil
+        simpleControls = !classicFixture && (simpleFixture || useSimple) && !hasPlaytest && !hasExperiment
+        if !classicFixture && !simpleFixture {
+            defaults.set(simpleControls, forKey: Self.controlsKey)
+        }
+        ads.canPresentConsent = { [weak self] in self?.adsEnabled == true && self?.phase == .title && self?.adBusy == false }
         ads.onImpression = { [weak self] in
             guard let self, let ad = self.activeAd else { return }
             self.adMetrics.record(.impression, placement: ad.placement, attemptID: ad.id)
@@ -228,8 +273,11 @@ final class GameCoordinator: ObservableObject {
                 let args = ProcessInfo.processInfo.arguments
                 if args.contains("-ui-test-duel") || args.contains("-ui-test-combat") { opening = .duel }
                 #endif
+                let learning = simpleControls && !defaults.bool(forKey: Self.learnedKey) && !kingdom.crewRescued
+                if learning { opening = .duel }
                 plan = RoadPlan(kingdom: kingdom, district: selectedDistrict, charter: selectedCharter,
-                                opening: opening, reserved: reservedTechnique)
+                                opening: opening, reserved: reservedTechnique,
+                                simpleControls: simpleControls, learnControls: learning)
                 lastOpening = opening
                 defaults.set(opening.rawValue, forKey: "march.lastOpening")
             }
@@ -259,8 +307,17 @@ final class GameCoordinator: ObservableObject {
         if adsEnabled { adMetrics.beginRun() }
         phase = .playing
         scene.dress(kingdom)
-        return scene.start(seed: runSeed, order: recorder.usesVariedOrder ? .varied : .fixed,
-                           withShield: withShield, plan: plan)
+        let shieldApplied = scene.start(seed: runSeed, order: recorder.usesVariedOrder ? .varied : .fixed,
+                                        withShield: withShield, plan: plan)
+        #if DEBUG
+        if simpleControls, ProcessInfo.processInfo.arguments.contains("-ui-test-result"), !kingdom.crewRescued {
+            receiveProgress([.rescue])
+            run.meters = 28
+            run.defeat = "Skeleton"
+            finishRun()
+        }
+        #endif
+        return shieldApplied
     }
 
     func pause() {
@@ -319,7 +376,7 @@ final class GameCoordinator: ObservableObject {
     }
 
     func enroll(in selectedStudy: PlaytestStudy) {
-        guard phase == .title, !adBusy, experiment == nil else { return }
+        guard classicServices, !simpleControls, phase == .title, !adBusy, experiment == nil else { return }
         recorder.enroll(in: selectedStudy)
         study = recorder.study
         ads.stop()
@@ -360,6 +417,11 @@ final class GameCoordinator: ObservableObject {
         hasLegacyReport = recorder.hasLegacyReport
     }
 
+    func cross(_ crossing: Crossing) {
+        guard phase == .playing, run.crossings.contains(crossing) else { return }
+        scene.cross(crossing)
+    }
+
     func move(_ direction: Int) { if phase == .playing { scene.setMovement(direction) } }
     func jump() { if phase == .playing { scene.jump() } }
     func strike(_ held: Bool) { if phase == .playing { scene.setStrike(held) } }
@@ -382,16 +444,25 @@ final class GameCoordinator: ObservableObject {
 
     private func receive(_ status: RunStatus) {
         guard phase == .playing else { return }
+        if status.lessonComplete && plan?.learnControls == true && !defaults.bool(forKey: Self.learnedKey) {
+            defaults.set(true, forKey: Self.learnedKey)
+        }
         let display = RunDisplay(route: status.route, detail: status.detail, health: status.health, meters: status.distanceMeters,
                                  score: status.score, defeat: status.defeat, buffs: status.buffs,
                                  strikeHint: status.strikeHint, cooldownReady: status.cooldownReady,
-                                 kills: status.kills)
+                                 kills: status.kills, demo: status.demo, crossings: status.crossings)
         if display != run { run = display }
         if let offer = status.fire {
             fire = offer
             phase = .watchfire
             scene.setPaused(true)
             saveBests()
+            if simpleControls {
+                // The progress callback already applied the fire, including Moonsteel.
+                // Resolve exactly one legal choice via the same engine as manual play.
+                let pick = offer.automaticChoice(reserved: plan?.reserved)
+                chooseFire(pick.technique, heal: pick.heal, shield: pick.shield)
+            }
             return
         }
         if isPractice && (status.practiceComplete || status.defeat != nil) {
@@ -401,6 +472,10 @@ final class GameCoordinator: ObservableObject {
             return
         }
         guard status.defeat != nil else { return }
+        finishRun()
+    }
+
+    private func finishRun() {
         improvedBest = run.score > previousBestScore || run.meters > previousBestMeters
         saveBests()
         scene.setPaused(true)
@@ -524,7 +599,7 @@ extension GameCoordinator {
     }
 
     func enrollKingdom(_ test: KingdomStudy.Experiment) {
-        guard phase == .title, !adBusy, !playtestEnabled, experiment == nil,
+        guard classicServices, !simpleControls, phase == .title, !adBusy, !playtestEnabled, experiment == nil,
               test == .firstRepair ? canStudyRepair : kingdom.openings == 0 else { return }
         research.enroll(in: test)
         experiment = research.experiment
@@ -565,7 +640,7 @@ extension GameCoordinator {
     func openSeal(choice: Cosmetic?) -> Cosmetic? {
         var updated = kingdom
         guard phase == .town,
-              let item = updated.openSeal(choice: choice, directChoice: research.directPicks),
+              let item = updated.openSeal(choice: choice, directChoice: simpleControls || research.directPicks),
               updated.save(to: defaults) else { return nil }
         kingdom = updated
         research.recordSeal()
@@ -578,7 +653,8 @@ extension GameCoordinator {
               [.title, .result, .practiceResult].contains(phase) else { return }
         if let technique { reservedTechnique = technique }
         research.setMenuVisible(false)
-        plan = RoadPlan(kingdom: kingdom, reserved: technique, practice: true, opponent: opponent)
+        plan = RoadPlan(kingdom: kingdom, reserved: technique, practice: true, opponent: opponent,
+                        simpleControls: simpleControls)
         run = RunDisplay()
         fire = nil
         backgroundedDuringRun = false
@@ -607,6 +683,18 @@ extension GameCoordinator {
         for reward in rewards { updated.apply(reward) }
         guard kingdom != updated, updated.save(to: defaults) else { return }
         newMoonsteel = kingdom.moonsteelRank == 0 && updated.moonsteelRank == 1
+        if simpleControls {
+            if kingdom.seals < updated.seals {
+                scene.showReward("chest_open")
+            } else if newMoonsteel {
+                scene.showReward("arc03")
+            } else if !kingdom.crewRescued && updated.crewRescued {
+                scene.showReward("chest_closed")
+            }
+            kingdom = updated
+            scene.dress(kingdom)
+            return
+        }
         var notices: [String] = []
         if kingdom.seals < updated.seals { notices.append("Forge Seal earned") }
         if rewards.contains(.delivery) { notices.append("Ration in the next guarded chest") }

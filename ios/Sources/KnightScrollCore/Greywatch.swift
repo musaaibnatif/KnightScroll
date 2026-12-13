@@ -62,18 +62,36 @@ public enum CosmeticSlot: String, CaseIterable, Codable, Sendable {
     public var title: String { rawValue.capitalized }
 }
 
+public enum CosmeticTheme: String, CaseIterable, Sendable {
+    case frost, flame, night, mist, grove, sun
+
+    public var title: String { rawValue.capitalized }
+    public var pieces: [Cosmetic] { Cosmetic.allCases.filter { $0.theme == self } }
+}
+
 public enum Cosmetic: String, CaseIterable, Codable, Sendable {
-    case moonsteel, ember, amethyst, silver
-    case cinder, wisp, twilight
-    case ashfall, frostwake
+    case moonsteel, ember, amethyst, silver, jade, solar
+    case wisp, cinder, twilight, cloud, ivy, halo
+    case frostwake, blaze, star, ashfall, leaf, gold
 
     public var title: String { rawValue.capitalized }
 
     public var slot: CosmeticSlot {
         switch self {
-        case .moonsteel, .ember, .amethyst, .silver: .blade
-        case .cinder, .wisp, .twilight: .mantle
-        case .ashfall, .frostwake: .steps
+        case .moonsteel, .ember, .amethyst, .silver, .jade, .solar: .blade
+        case .wisp, .cinder, .twilight, .cloud, .ivy, .halo: .mantle
+        case .frostwake, .blaze, .star, .ashfall, .leaf, .gold: .steps
+        }
+    }
+
+    public var theme: CosmeticTheme {
+        switch self {
+        case .moonsteel, .wisp, .frostwake: .frost
+        case .ember, .cinder, .blaze: .flame
+        case .amethyst, .twilight, .star: .night
+        case .silver, .cloud, .ashfall: .mist
+        case .jade, .ivy, .leaf: .grove
+        case .solar, .halo, .gold: .sun
         }
     }
 
@@ -89,6 +107,18 @@ public struct Outfit: Codable, Equatable, Sendable {
         self.blade = blade?.slot == .blade ? blade : nil
         self.mantle = mantle?.slot == .mantle ? mantle : nil
         self.steps = steps?.slot == .steps ? steps : nil
+    }
+
+    public func previewing(_ item: Cosmetic) -> Outfit {
+        var preview = self
+        preview[item.slot] = item
+        return preview
+    }
+
+    /// The matching burst is presentation only. It never changes combat stats.
+    public var matchedTheme: CosmeticTheme? {
+        guard let theme = blade?.theme, mantle?.theme == theme, steps?.theme == theme else { return nil }
+        return theme
     }
 
     public fileprivate(set) subscript(slot: CosmeticSlot) -> Cosmetic? {
@@ -160,6 +190,8 @@ public struct Kingdom: Equatable, Codable, Sendable {
     private var earnedEcho = false
     public private(set) var equipped = Outfit()
     public private(set) var owned: Set<Cosmetic> = []
+    // Optional for saves from before the three-card preview.
+    private var deal: [Cosmetic]?
 
     public init() {}
 
@@ -237,6 +269,7 @@ public struct Kingdom: Equatable, Codable, Sendable {
                 owned.insert(.moonsteel)
                 equipped[.blade] = .moonsteel
             }
+            if fires.isMultiple(of: 3), deal == nil { dealSeal() }
             if index.isMultiple(of: 3) { restored.insert(district) }
         case .guardBreak(let enemyID, let tick):
             guard equipped.blade == .moonsteel, guardBreaks < 3,
@@ -270,6 +303,14 @@ public struct Kingdom: Equatable, Codable, Sendable {
     public var seals: Int { max(0, min(fires / 3, Cosmetic.collection.count) - openings) }
     public var freePick: Bool { openings == 2 || openings == 5 }
 
+    /// Opening the chest only reveals suggestions. A player can also pick any
+    /// other unowned effect at the same cost. The offer stays put until a claim.
+    public var sealPreview: [Cosmetic] { deal ?? [] }
+
+    private mutating func dealSeal() {
+        deal = seals > 0 ? Array(remaining.shuffled().prefix(3)) : nil
+    }
+
     /// Draws use the system RNG, never the layout or combat stream. Opening 3 and 6 require
     /// an explicit unowned choice. Invalid input cannot consume a seal or bypass the odds.
     @discardableResult
@@ -278,6 +319,7 @@ public struct Kingdom: Equatable, Codable, Sendable {
         let pool = remaining
         guard let reward = choice ?? pool.randomElement(), pool.contains(reward) else { return nil }
         owned.insert(reward)
+        dealSeal()
         return reward
     }
 
@@ -317,8 +359,16 @@ extension Kingdom {
     public static func load(from defaults: UserDefaults = .standard) -> Kingdom {
         for key in [saveKey, recoveryKey] {
             guard let data = defaults.data(forKey: key),
-                  let snapshot = try? JSONDecoder().decode(Self.self, from: data),
+                  var snapshot = try? JSONDecoder().decode(Self.self, from: data),
                   snapshot.consistent else { continue }
+            // Migrate older saves and repair invalid previews without touching
+            // the wallet, unlocks or equipped items.
+            let preview = snapshot.sealPreview
+            let count = snapshot.seals > 0 ? min(3, snapshot.remaining.count) : 0
+            if preview.count != count || Set(preview).count != count || !Set(preview).isSubset(of: snapshot.remaining) {
+                snapshot.dealSeal()
+                snapshot.save(to: defaults)
+            }
             return snapshot
         }
         return Kingdom()

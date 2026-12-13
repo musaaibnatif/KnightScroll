@@ -10,6 +10,7 @@ final class KnightEffects {
     private let swing = SKSpriteNode()
     private let echo = SKSpriteNode()
     private let spark = SKSpriteNode()
+    private let burst = SKSpriteNode()
     private var textures: [String: SKTexture] = [:]
     private var wasGrounded = true
     private var landingTick = -100
@@ -19,7 +20,7 @@ final class KnightEffects {
     private var wasSwinging = false
 
     func reset() {
-        for sprite in [mantle, steps, swing, echo, spark] {
+        for sprite in [mantle, steps, swing, echo, spark, burst] {
             sprite.removeFromParent()
             sprite.isHidden = true
         }
@@ -55,7 +56,7 @@ final class KnightEffects {
         let swinging = fighter.action == .strike
         if swinging && !wasSwinging { startTick = tick }
         wasSwinging = swinging
-        for node in [mantle, steps, swing, echo, spark] { node.isHidden = true }
+        for node in [mantle, steps, swing, echo, spark, burst] { node.isHidden = true }
         guard fighter.health > 0 else { return }
         func display(_ node: SKSpriteNode, _ item: Cosmetic, _ index: Int, at x: CGFloat, _ y: CGFloat,
                      size: CGFloat, depth: CGFloat, alpha: CGFloat = 1) {
@@ -86,6 +87,9 @@ final class KnightEffects {
         if swinging {
             display(swing, blade, reduced ? 3 : min(5, (tick - startTick) / 2),
                     at: 75, 54, size: 122, depth: 0.2, alpha: 0.88)
+        }
+        if outfit.matchedTheme != nil, let item = outfit.steps, tick - startTick < WardrobeArt.frameCount(item) {
+            display(burst, item, reduced ? 3 : tick - startTick, at: 90, 88, size: 78, depth: 0.3)
         }
         if blade == .moonsteel && rank >= 2 && tick - impactTick < (reduced ? 7 : 14) {
             display(spark, .wisp, reduced ? 3 : (tick - impactTick) / 2, at: 90, 54, size: 72, depth: 0.3)

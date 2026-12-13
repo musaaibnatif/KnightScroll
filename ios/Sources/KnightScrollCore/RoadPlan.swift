@@ -51,13 +51,18 @@ public struct RoadPlan: Codable, Equatable, Sendable {
     public let jobs: Set<KingdomJob>
     public let restored: Set<District>
     public let captain: CaptainMemory
+    public let simpleControls: Bool
+    public let learnControls: Bool
 
     public init(kingdom: Kingdom = Kingdom(), district: District = .wall, charter: Charter? = nil,
                 opening: Opening = .duel, reserved: Technique? = nil, practice: Bool = false,
-                opponent: EnemyRole? = nil) {
+                opponent: EnemyRole? = nil, simpleControls: Bool = false,
+                learnControls: Bool = false) {
         self.district = district
         self.charter = practice ? nil : charter
-        self.opening = opening
+        self.simpleControls = simpleControls
+        self.learnControls = simpleControls && learnControls && !practice
+        self.opening = self.learnControls ? .duel : opening
         self.opponent = practice ? opponent.flatMap { EnemyRole.bestiary.contains($0) ? $0 : nil } : nil
         self.reserved = self.opponent == nil ? reserved : nil
         self.practice = practice

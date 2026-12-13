@@ -97,7 +97,7 @@ final class JourneyTests: XCTestCase {
             XCTAssertLessThanOrEqual(game.enemies.count, 12)
         }
         XCTAssertEqual(kingdom.fires, 300)
-        XCTAssertEqual(kingdom.seals, 8)
+        XCTAssertEqual(kingdom.seals, Cosmetic.collection.count)
         XCTAssertEqual(kingdom.lifetimeSupplies, 14)
         XCTAssertEqual(kingdom.restored, Set(District.allCases))
     }

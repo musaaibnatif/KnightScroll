@@ -1,3 +1,4 @@
+import KnightScrollCore
 import SwiftUI
 import UIKit
 
@@ -7,12 +8,16 @@ struct CombatControls: UIViewRepresentable {
     let strike: (Bool) -> Void
     let cooldownReady: Bool
 
-    func makeUIView(context: Context) -> CombatPad { CombatPad() }
+    var simple = false
+    var demo: RunnerLesson?
+
+    func makeUIView(context: Context) -> CombatPad { CombatPad(simple: simple) }
     func updateUIView(_ pad: CombatPad, context: Context) {
         pad.move = move
         pad.jump = jump
         pad.strike = strike
         pad.cooldownReady = cooldownReady
+        pad.demo = demo
     }
     static func dismantleUIView(_ pad: CombatPad, coordinator: ()) { pad.releaseAll() }
 }
@@ -48,7 +53,12 @@ private enum Key: CaseIterable {
     static let spacing: CGFloat = 8
     static let maxWidth: CGFloat = 76
 
-    func frame(in bounds: CGRect) -> CGRect {
+    func frame(in bounds: CGRect, simple: Bool = false) -> CGRect {
+        if simple {
+            let width = min(116, max(80, bounds.width * 0.14))
+            return CGRect(x: self == .jump ? bounds.minX : bounds.maxX - width,
+                          y: bounds.minY, width: width, height: bounds.height)
+        }
         let width = min(Self.maxWidth, max(44, (bounds.width - 24) / 5.5))
         let x: CGFloat
         switch self {
@@ -68,16 +78,25 @@ private struct PadContact: Equatable {
     private(set) var key: Key?
     private(set) var striking: Bool
 
-    init?(at point: CGPoint, in bounds: CGRect) {
-        guard bounds.contains(point), let start = Key.allCases.first(where: {
-            $0.frame(in: bounds).insetBy(dx: -Key.spacing / 2, dy: 0).contains(point)
+    init?(at point: CGPoint, in bounds: CGRect, keys: [Key], simple: Bool) {
+        guard bounds.contains(point), let start = keys.first(where: {
+            $0.frame(in: bounds, simple: simple).insetBy(dx: -Key.spacing / 2, dy: 0).contains(point)
         }) else { return nil }
         movement = start.direction != 0
         key = start
         striking = start == .strike
     }
 
-    mutating func slide(to point: CGPoint, in bounds: CGRect) {
+    mutating func slide(to point: CGPoint, in bounds: CGRect, simple: Bool) {
+        // The two large buttons are independent. Never turn a drifting thumb
+        // into another action or carry a swing across the middle of the road.
+        if simple {
+            if let key, !key.frame(in: bounds, simple: true).insetBy(dx: -20, dy: -20).contains(point) {
+                self.key = nil
+                striking = false
+            }
+            return
+        }
         // Leaving the pad releases input. Only movement can resume on re-entry.
         guard key != nil || movement else { return }
         let first: Key = movement ? .left : .jump
@@ -100,6 +119,7 @@ private struct PadContact: Equatable {
 
 private final class KeyFace: UIControl {
     let key: Key
+    private let simple: Bool
     var activate: (() -> Void)?
     weak var pad: CombatPad?
     private let symbol: UIImageView
@@ -110,23 +130,30 @@ private final class KeyFace: UIControl {
         withCapInsets: UIEdgeInsets(top: 18, left: 18, bottom: 18, right: 18), resizingMode: .stretch
     )
 
-    init(_ key: Key) {
+    init(_ key: Key, simple: Bool) {
         self.key = key
-        let config = UIImage.SymbolConfiguration(pointSize: 19, weight: .bold)
+        self.simple = simple
+        let config = UIImage.SymbolConfiguration(pointSize: simple ? 24 : 19, weight: .bold)
         symbol = UIImageView(image: UIImage(systemName: key.symbol, withConfiguration: config))
         super.init(frame: .zero)
         isMultipleTouchEnabled = true
         isAccessibilityElement = true
-        accessibilityLabel = key.label
+        let title = simple && key == .strike ? "Hit" : key.label
+        accessibilityLabel = title
         accessibilityTraits = [.button]
-        accessibilityIdentifier = "control-" + key.label.lowercased()
-        if key == .strike { accessibilityHint = "Activate to hold Strike. Activate again to release." }
+        accessibilityIdentifier = "control-" + title.lowercased()
+        if key == .strike && !simple { accessibilityHint = "Activate to hold Strike. Activate again to release." }
         if key.direction != 0 { accessibilityHint = "Activate to start or stop moving." }
         isOpaque = false
         backgroundColor = .clear
         contentMode = .redraw
-        name.text = key.label.uppercased()
-        name.font = MarchStyle.uiFont(12)
+        name.text = title.uppercased()
+        name.font = MarchStyle.uiFont(simple ? 15 : 12)
+        if simple && key == .strike {
+            symbol.image = UIImage(named: "Hud-damage")
+            symbol.layer.magnificationFilter = .nearest
+            symbol.layer.minificationFilter = .nearest
+        }
         name.textAlignment = .center
         symbol.contentMode = .scaleAspectFit
         addSubview(symbol)
@@ -140,9 +167,14 @@ private final class KeyFace: UIControl {
         guard key == .strike else { return }
         self.ready = ready
         accessibilityValue = ready ? "Ready" : "Recovering"
-        let sprite = ready ? key.symbol : "hourglass"
-        let config = UIImage.SymbolConfiguration(pointSize: 19, weight: .bold)
-        symbol.image = UIImage(systemName: sprite, withConfiguration: config)
+        if simple {
+            // Keep the sword recognizable during recovery.
+            symbol.alpha = ready ? 1 : 0.55
+        } else {
+            let sprite = ready ? key.symbol : "hourglass"
+            let config = UIImage.SymbolConfiguration(pointSize: 19, weight: .bold)
+            symbol.image = UIImage(systemName: sprite, withConfiguration: config)
+        }
         setNeedsDisplay()
     }
 
@@ -168,7 +200,12 @@ private final class KeyFace: UIControl {
             context.setFillColor(Self.color(0x3c241a).withAlphaComponent(0.7).cgColor)
             context.fill(bounds.insetBy(dx: 9, dy: 9))
         }
-        if engaged || (key == .strike && ready) {
+        if simple && engaged {
+            // Show the response around the thumb, including on silent devices.
+            context.setStrokeColor(Self.color(0xffdc82).cgColor)
+            context.stroke(bounds.insetBy(dx: 2, dy: 2), width: 4)
+        }
+        if simple || engaged || (key == .strike && ready) {
             context.setStrokeColor(Self.color(0xdcae58).cgColor)
             context.stroke(bounds.insetBy(dx: 8, dy: 8), width: 1)
         }
@@ -181,8 +218,11 @@ private final class KeyFace: UIControl {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        symbol.frame = CGRect(x: 0, y: (bounds.height - 37) / 2, width: bounds.width, height: 21)
-        name.frame = CGRect(x: 0, y: symbol.frame.maxY + 1, width: bounds.width, height: 16)
+        let symbolHeight: CGFloat = simple ? 28 : 21
+        let labelHeight: CGFloat = simple ? 18 : 16
+        let top = (bounds.height - symbolHeight - labelHeight) / 2
+        symbol.frame = CGRect(x: 0, y: top, width: bounds.width, height: symbolHeight)
+        name.frame = CGRect(x: 0, y: symbol.frame.maxY + 1, width: bounds.width, height: labelHeight)
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -215,6 +255,11 @@ final class CombatPad: UIView {
             if cooldownReady != oldValue { faces[.strike]?.showReady(cooldownReady) }
         }
     }
+    private let simple: Bool
+    private let keys: [Key]
+    var demo: RunnerLesson? {
+        didSet { if oldValue != demo { refresh() } }
+    }
     private var faces: [Key: KeyFace] = [:]
     // Keep the most recently engaged direction last so a second thumb can override the first.
     private var held: [(touch: UITouch, contact: PadContact)] = []
@@ -223,27 +268,29 @@ final class CombatPad: UIView {
     private var currentStrike = false
     private var currentDirection = 0
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
+    init(simple: Bool) {
+        self.simple = simple
+        keys = simple ? [.jump, .strike] : Key.allCases
+        super.init(frame: .zero)
         isMultipleTouchEnabled = true
         isAccessibilityElement = false
-        for key in Key.allCases {
-            let face = KeyFace(key)
+        for key in keys {
+            let face = KeyFace(key, simple: simple)
             face.pad = self
             face.showReady(cooldownReady)
             face.activate = { [weak self] in self?.accessibilityPress(key) }
             faces[key] = face
             addSubview(face)
         }
-        accessibilityElements = Key.allCases.compactMap { faces[$0] }
+        accessibilityElements = keys.compactMap { faces[$0] }
     }
 
     required init?(coder: NSCoder) { fatalError("Use init(frame:)") }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        for key in Key.allCases {
-            faces[key]?.frame = key.frame(in: bounds)
+        for key in keys {
+            faces[key]?.frame = key.frame(in: bounds, simple: simple)
         }
     }
 
@@ -254,7 +301,7 @@ final class CombatPad: UIView {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
-            guard let contact = PadContact(at: touch.location(in: self), in: bounds) else { continue }
+            guard let contact = PadContact(at: touch.location(in: self), in: bounds, keys: keys, simple: simple) else { continue }
             held.append((touch, contact))
             if contact.key == .jump { jump() }
         }
@@ -266,7 +313,7 @@ final class CombatPad: UIView {
         for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
             guard let index = held.firstIndex(where: { $0.touch === touch }) else { continue }
             var contact = held[index].contact
-            contact.slide(to: touch.location(in: self), in: bounds)
+            contact.slide(to: touch.location(in: self), in: bounds, simple: simple)
             guard contact != held[index].contact else { continue }
             held.remove(at: index)
             held.append((touch, contact))
@@ -295,6 +342,10 @@ final class CombatPad: UIView {
         switch key {
         case .left, .right: accessibleDirection = accessibleDirection == key ? nil : key
         case .jump: jump()
+        case .strike where simple:
+            // The scene buffers this single press just like a quick tap.
+            strike(true)
+            strike(false)
         case .strike: accessibleStrike.toggle()
         }
         refresh()
@@ -315,8 +366,8 @@ final class CombatPad: UIView {
         for (key, face) in faces {
             switch key {
             case .left, .right: face.light(active == key)
-            case .jump: face.light(held.contains { $0.contact.key == .jump })
-            case .strike: face.light(isStriking)
+            case .jump: face.light(demo == .jump || held.contains { $0.contact.key == .jump })
+            case .strike: face.light(demo == .hit || isStriking)
             }
         }
     }

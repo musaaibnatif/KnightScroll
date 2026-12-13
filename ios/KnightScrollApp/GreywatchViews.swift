@@ -37,7 +37,7 @@ private extension View {
     }
 }
 
-private enum Quarter: String, CaseIterable {
+enum Quarter: String, CaseIterable {
     case town, route, armory, forge, bestiary
 }
 
@@ -45,7 +45,16 @@ private enum Quarter: String, CaseIterable {
 struct GreywatchView: View {
     @ObservedObject var game: GameCoordinator
     let dismiss: () -> Void
-    @State private var tab: Quarter = .town
+    @State private var tab: Quarter
+    private let back: () -> Void
+
+    init(game: GameCoordinator, dismiss: @escaping () -> Void,
+         tab: Quarter = .town, back: (() -> Void)? = nil) {
+        self.game = game
+        self.dismiss = dismiss
+        self.back = back ?? dismiss
+        _tab = State(initialValue: tab)
+    }
 
     private var wallet: String {
         let supplies = game.kingdom.supplies
@@ -57,7 +66,7 @@ struct GreywatchView: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                Button("Back", action: dismiss)
+                Button("Back", action: back)
                     .buttonStyle(GateKey())
                     .accessibilityIdentifier("kingdom-back")
                 Spacer(minLength: 0)
@@ -118,8 +127,8 @@ struct GreywatchView: View {
 private extension Project {
     var purpose: String {
         switch self {
-        case .bridge: "Jump right at the post. Cross above the patrol to claim Speed."
-        case .ferry: "Jump left at the post. Clear the deck to earn a Shield."
+        case .bridge: "Take the bridge above the patrol for Speed."
+        case .ferry: "Clear the ferry deck to earn a Shield."
         case .market: "Carry a parcel from either crossing to fire two. The next guarded chest restores 15 Vitality."
         case .forge: "Practice in the yard and reserve a technique for the first fire."
         case .keep: "Lead a convoy on the High Road or defend two ferries in River Guard."
@@ -509,7 +518,7 @@ private struct ArmoryView: View {
                     } else {
                         Text("Forge Seals  ·  \(realm.seals)").foregroundStyle(MarchStyle.bright)
                         if realm.remaining.isEmpty {
-                            Text("All eight effects collected.").gateNote()
+                            Text("All effects collected.").gateNote()
                         } else {
                             Text(sealHint).gateNote()
                             if realm.seals > 0 {
@@ -716,7 +725,7 @@ private struct BestiaryView: View {
 
     private var lesson: String {
         switch chosen {
-        case .hound: "Wait for the crouch. Jump as the hound leaps, turn and strike when it lands."
+        case .hound: "Jump as the hound leaps. Strike when it lands."
         case .skull: "Run under the dive. Turn and hit the skull while it hovers near the ground."
         case .mage: "Face the fireball. Strike just before it reaches you to send it back, or jump over it."
         default: chosen.advice

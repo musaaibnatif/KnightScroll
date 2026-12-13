@@ -2,6 +2,22 @@ public enum Crossing: String, Sendable {
     case street, bridge, ferry
 }
 
+extension GameSession {
+    /// Freeze on a real fork only. The simulation and the scene read the same
+    /// options, so a late tap, duplicate tap or unavailable route does nothing.
+    public var crossingOptions: [Crossing] {
+        guard let plan, plan.simpleControls, !plan.practice, endReason == nil, fire == nil else { return [] }
+        return road.options(at: player.x, plan: plan)
+    }
+
+    @discardableResult
+    public mutating func selectCrossing(_ choice: Crossing) -> Bool {
+        guard crossingOptions.contains(choice) else { return false }
+        road.choose(choice, player: &player)
+        return true
+    }
+}
+
 /// Only the current district's moving objects are retained. The static section
 /// geometry can be regenerated at any point without respawning a spent ferry.
 public struct RoadState: Sendable {
@@ -28,7 +44,10 @@ public struct RoadState: Sendable {
     private var origin: Double { Double(district) * Self.districtWidth }
     private var climbedBridge = false
     private var failedBridge = false
-    private var spentTrip = 0
+    // The requested lane is separate from the earned exit. Choosing a boat
+    // starts a trip, it never clears the enemies or awards the cargo.
+    private var chosenLane: Crossing?
+    private var resolvedPost = 0
     private var trip: Int?
     private var boardingX: Double?
     private var leftEdgeGrace = 0
@@ -47,7 +66,47 @@ public struct RoadState: Sendable {
     }
 
     func canInteract(with id: Int) -> Bool {
-        isDeckEnemy(id) == onFerry
+        if crossing == nil {
+            // The street pair and bridge guard occupy overlapping x ranges.
+            // An airborne strike on one route must not reach the other.
+            if chosenLane == .bridge && (8...9).contains(id % 128) { return false }
+            if chosenLane == .street && id % 128 == 10 { return false }
+        }
+        return isDeckEnemy(id) == onFerry
+    }
+
+    fileprivate func options(at position: Double, plan: RoadPlan) -> [Crossing] {
+        guard !onFerry else { return [] }
+        let x = position - origin
+        if resolvedPost == 0, crossing == nil, (Self.firstPost...Self.firstPost + Self.postRadius).contains(x) {
+            var paths: [Crossing] = [.street]
+            if plan.projects.contains(.bridge) { paths.insert(.bridge, at: 0) }
+            if plan.projects.contains(.ferry) { paths.append(.ferry) }
+            return paths.count > 1 ? paths : []
+        }
+        if resolvedPost < 2, (Self.secondPost...Self.secondPost + Self.postRadius).contains(x),
+           plan.hasSecondFerry { return [.street, .ferry] }
+        return []
+    }
+
+    fileprivate mutating func choose(_ choice: Crossing, player: inout Fighter) {
+        let number = player.x - origin >= Self.secondPost ? 2 : 1
+        resolvedPost = number
+        if number == 1 { chosenLane = choice }
+        queuedJump = 0
+        leftEdgeGrace = 0
+        deck = nil
+        guard choice != .street else { return }
+        // Also handle arriving mid-jump or mid-swing. Starting the arc here
+        // makes boarding independent of frame rate and movement speed.
+        player.velocityY = 11
+        player.grounded = false
+        if choice == .ferry {
+            let post = number == 1 ? Self.firstPost : Self.secondPost
+            deck = ferry(at: origin + post - 300)
+            trip = number
+            boardingX = player.x
+        }
     }
 
     mutating func unlockExit(districtIndex: Int) {
@@ -90,7 +149,8 @@ public struct RoadState: Sendable {
         let nextDistrict = Int(player.x / Self.districtWidth)
         if nextDistrict > district {
             district = nextDistrict
-            spentTrip = 0
+            resolvedPost = 0
+            chosenLane = nil
             crossing = nil
             deck = nil
             exit = nil
@@ -116,8 +176,10 @@ public struct RoadState: Sendable {
 
         if !onFerry { prepareDeck(plan: plan, player: player, input: input) }
         if let trip, let deck {
-            sail(trip: trip, deck: deck, player: &player, enemies: &enemies, input: input)
+            let abandon = !plan.simpleControls && input.jump && input.move > 0
+            sail(trip: trip, deck: deck, player: &player, enemies: &enemies, abandon: abandon)
         } else {
+            if plan.simpleControls { assistJump(&player, plan: plan) }
             moveOnRoad(&player, sections: sections)
         }
 
@@ -128,8 +190,27 @@ public struct RoadState: Sendable {
             if crossing == nil && !onFerry && plan.projects.contains(.bridge) {
                 let x = player.x - origin
                 if x >= 1_845 && x < Self.crossingExit && player.y >= 54 { climbedBridge = true }
-                if climbedBridge && player.y == 0 { failedBridge = true }
+                if climbedBridge && player.y == 0 {
+                    failedBridge = true
+                    if chosenLane == .bridge { chosenLane = .street }
+                }
             }
+        }
+    }
+
+    private func assistJump(_ player: inout Fighter, plan: RoadPlan) {
+        guard player.grounded, player.velocityY == 0, player.canMove || player.visualPose == .attack else { return }
+        let x = player.x - origin
+        // Aim at the broad landing areas in RoadRooms. A manual jump still
+        // wins, and missing a span leaves the street underneath intact.
+        if chosenLane == .bridge && crossing == nil {
+            if (2_100...2_310).contains(x) && player.y == 54 ||
+               (2_620...2_755).contains(x) && player.y >= 108 { player.velocityY = 11 }
+        }
+        // In the High Road charter the captain is on the upper lane too.
+        if plan.charter == .highRoad {
+            if (22_655...22_740).contains(x) && player.y == 0 ||
+               (22_920...23_020).contains(x) && player.y == 54 { player.velocityY = 11 }
         }
     }
 
@@ -147,6 +228,7 @@ public struct RoadState: Sendable {
             // strike. The lower route remains continuous under every span.
             if player.velocityY <= 0 {
                 for surface in section.surfaces where surface.contains(player.x) && surface.y <= previous {
+                    if chosenLane == .street && crossing == nil && surface.oneWay { continue }
                     floor = max(floor, surface.y)
                 }
             }
@@ -168,21 +250,21 @@ public struct RoadState: Sendable {
         guard !plan.practice, plan.projects.contains(.ferry) else { return }
         let x = player.x - origin
         let number = x < 6_000 ? 1 : 2
-        guard number > spentTrip, number == 1 ? crossing == nil : plan.hasSecondFerry else { return }
+        guard number > resolvedPost, number == 1 ? crossing == nil : plan.hasSecondFerry else { return }
         let post = number == 1 ? Self.firstPost : Self.secondPost
         guard abs(x - post) < 900 else { return }
         deck = ferry(at: origin + post - 300)
         // Accept Left just after takeoff as well as simultaneous Left + Jump.
         // Merely backing up on the street never boards a ferry.
-        guard abs(x - post) <= Self.postRadius, input.move < 0, player.velocityY >= 5,
+        guard !plan.simpleControls, abs(x - post) <= Self.postRadius, input.move < 0, player.velocityY >= 5,
               player.y < 65 else { return }
         trip = number
-        spentTrip = number
+        resolvedPost = number
         boardingX = player.x
     }
 
     private mutating func sail(trip number: Int, deck current: Surface, player: inout Fighter,
-                               enemies: inout [Fighter], input: GameInput) {
+                               enemies: inout [Fighter], abandon: Bool) {
         let speed = boardingX != nil ? 0 : Self.sailSpeed
         let next = ferry(at: current.startX + speed)
         deck = next
@@ -199,7 +281,7 @@ public struct RoadState: Sendable {
             }
             // A deliberate leap from the bow abandons the cargo. Walking or
             // holding a direction during a fight cannot eject the knight.
-            if input.jump && input.move > 0 && player.velocityY > 0 && player.x >= next.endX - 36 {
+            if abandon && player.velocityY > 0 && player.x >= next.endX - 36 {
                 leaveDeck(player: &player, enemies: &enemies)
                 return
             }

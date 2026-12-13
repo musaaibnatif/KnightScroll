@@ -4,6 +4,26 @@
 	classes = {};
 	objectVersion = 56;
 	objects = {
+		AACDEF197838435A11221051 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			sourceTree = "<group>";
+			path = SimpleMenus.swift;
+		};
+		AACDEF197838435A11221052 = {
+			isa = PBXBuildFile;
+			fileRef = AACDEF197838435A11221051;
+		};
+		AACDEF197838435A11221041 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			sourceTree = "<group>";
+			path = SimpleTown.swift;
+		};
+		AACDEF197838435A11221042 = {
+			isa = PBXBuildFile;
+			fileRef = AACDEF197838435A11221041;
+		};
 		AACDEF197838435A11221031 = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -159,6 +179,8 @@
 				25C34B309E4348069BC37B16,
 				AB660BD372BA3F22C8A17101,
 				AACDEF197838435A11221031,
+				AACDEF197838435A11221051,
+				AACDEF197838435A11221041,
 				AACDEF197838435A11221021,
 				AACDEF197838435A11221011,
 				AACDEF197838435A11221001,
@@ -254,6 +276,8 @@
 				A41AEDFD81F656155FF01411,
 				AB660BD372BA3F22C8A17102,
 				AACDEF197838435A11221032,
+				AACDEF197838435A11221052,
+				AACDEF197838435A11221042,
 				AACDEF197838435A11221022,
 				AACDEF197838435A11221012,
 				AACDEF197838435A11221002,

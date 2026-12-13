@@ -7,6 +7,118 @@ struct MarchHUD: View {
     @ObservedObject var game: GameCoordinator
 
     var body: some View {
+        if game.simpleControls {
+            runner
+        } else {
+            manual
+        }
+    }
+
+    private var runner: some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            let height = geometry.size.height
+            ZStack {
+                VStack(spacing: 0) {
+                    HStack {
+                        VitalityGauge(health: game.run.health, simple: true)
+                            .frame(width: min(210, width * 0.21))
+                        Spacer(minLength: 0)
+                        pauseButton
+                    }
+                    .overlay {
+                        Text("\(game.run.meters)m")
+                            .font(MarchStyle.font(22, relativeTo: .headline))
+                            .foregroundStyle(MarchStyle.parchment)
+                            .lineLimit(1).minimumScaleFactor(0.55)
+                            .shadow(color: MarchStyle.void, radius: 1, y: 2)
+                            .frame(maxWidth: width * 0.38)
+                            .accessibilityLabel("March")
+                            .accessibilityValue("\(game.run.meters)m")
+                            .accessibilityIdentifier("hud-march")
+                    }
+                    Spacer(minLength: 0)
+                    if game.run.crossings.isEmpty {
+                        CombatControls(move: game.move, jump: game.jump, strike: game.strike,
+                                       cooldownReady: game.run.cooldownReady, simple: true, demo: game.run.demo)
+                            .frame(height: min(84, max(66, height * 0.18)))
+                    }
+                }
+                .padding(.horizontal, min(32, max(14, width * 0.027)))
+                .padding(.vertical, 8)
+
+                // Replace the pad entirely at a fork. iOS keeps existing touches
+                // on their original views, so lifting a thumb can't pick a route.
+                ForEach(game.run.crossings, id: \.self) { option in
+                    crossing(option, in: geometry)
+                }
+            }
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        }
+    }
+
+    private func crossing(_ option: Crossing, in geometry: GeometryProxy) -> some View {
+        // The scene is full bleed and the HUD uses the safe area. Project from
+        // the frozen post and keep the sail and first beam in their hit areas.
+        let frame = geometry.frame(in: .global)
+        let post = game.scene.crossingPost
+        let scale = game.scene.size.height / 560
+        let width = min(190, max(124, frame.width * 0.22))
+        let height = min(80, max(60, frame.height * 0.16))
+        let x = post.x - frame.minX + (option == .ferry ? -245 : 250) * scale
+        let ground = post.y - frame.minY
+        let reach = min(44, 30 * scale)
+        let upper = option != .street
+        let y = upper ? ground - 55 * scale - height / 2 + reach / 2 : ground + height / 2
+        let half = (height + reach) / 2
+        return Button { game.cross(option) } label: {
+            HStack(spacing: 5) {
+                switch option {
+                case .bridge: ProjectIcon(project: .bridge, built: true, size: height * 0.57)
+                case .ferry: ProjectIcon(project: .ferry, built: true, size: height * 0.64)
+                case .street:
+                    Image(systemName: "arrow.right").font(.system(size: 24, weight: .bold))
+                }
+                Text(option.rawValue.uppercased())
+                    .font(MarchStyle.font(16, relativeTo: .headline))
+                    .lineLimit(1).minimumScaleFactor(0.6)
+            }
+            .foregroundStyle(MarchStyle.bright)
+            .padding(.horizontal, 9)
+            .frame(width: width, height: height)
+            .background { MarchPanel() }
+            .padding(.bottom, upper ? reach : 0)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(option.rawValue.capitalized)
+        .accessibilityIdentifier("crossing-" + option.rawValue)
+        .position(x: min(frame.width - width / 2 - 8, max(width / 2 + 8, x)),
+                  y: min(frame.height - half - 3, max(half + 54, y)))
+    }
+
+    private var pauseButton: some View {
+        Button { game.pause() } label: {
+            HStack(spacing: game.simpleControls ? 5 : 3) {
+                Rectangle().frame(width: game.simpleControls ? 4 : 3, height: game.simpleControls ? 17 : 13)
+                Rectangle().frame(width: game.simpleControls ? 4 : 3, height: game.simpleControls ? 17 : 13)
+            }
+            .foregroundStyle(MarchStyle.parchment)
+            .frame(width: game.simpleControls ? 46 : 34, height: game.simpleControls ? 46 : 32)
+            .background(MarchStyle.iron)
+            .border(game.simpleControls ? MarchStyle.gilt : MarchStyle.deep)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Pause")
+        .accessibilityIdentifier("pause")
+        #if DEBUG
+        .modifier(FontProbe())
+        #endif
+    }
+
+    private var manual: some View {
         GeometryReader { geometry in
             let width = min(276, max(210, geometry.size.width * 0.27))
             VStack(spacing: 0) {
@@ -50,24 +162,7 @@ struct MarchHUD: View {
                     .background { MarchPanel() }
                     Spacer(minLength: 0)
                     ForEach(game.run.buffs, id: \.kind) { buff in BuffTile(buff: buff) }
-                    Button { game.pause() } label: {
-                        HStack(spacing: 3) {
-                            Rectangle().frame(width: 3, height: 13)
-                            Rectangle().frame(width: 3, height: 13)
-                        }
-                        .foregroundStyle(MarchStyle.parchment)
-                        .frame(width: 34, height: 32)
-                        .background(MarchStyle.iron)
-                        .border(MarchStyle.deep)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Pause")
-                    .accessibilityIdentifier("pause")
-                    #if DEBUG
-                    .modifier(FontProbe())
-                    #endif
+                    pauseButton
                 }
                 Spacer(minLength: 0)
                 CombatControls(move: game.move, jump: game.jump, strike: game.strike,
@@ -151,22 +246,25 @@ private struct FontProbe: ViewModifier {
 
 private struct VitalityGauge: View {
     let health: Int
+    var simple = false
 
     var body: some View {
         let ratio = CGFloat(min(100, max(0, health))) / 100
         let tint = health > 60 ? MarchStyle.goodHealth : (health > 30 ? MarchStyle.midHealth : MarchStyle.lowHealth)
         VStack(spacing: 3) {
-            // Keep the number off the changing fill so it stays legible at any health.
-            HStack {
-                Text("VITALITY")
-                    .font(MarchStyle.font(11, relativeTo: .caption))
-                    .foregroundStyle(MarchStyle.bright)
-                Spacer(minLength: 4)
-                Text("\(health) / 100")
-                    .font(MarchStyle.font(13, relativeTo: .caption))
-                    .foregroundStyle(health <= 30 ? MarchStyle.rune : MarchStyle.parchment)
+            if !simple {
+                // Keep the number off the changing fill so it stays legible at any health.
+                HStack {
+                    Text("VITALITY")
+                        .font(MarchStyle.font(11, relativeTo: .caption))
+                        .foregroundStyle(MarchStyle.bright)
+                    Spacer(minLength: 4)
+                    Text("\(health) / 100")
+                        .font(MarchStyle.font(13, relativeTo: .caption))
+                        .foregroundStyle(health <= 30 ? MarchStyle.rune : MarchStyle.parchment)
+                }
+                .lineLimit(1).minimumScaleFactor(0.8)
             }
-            .lineLimit(1).minimumScaleFactor(0.8)
             GeometryReader { geometry in
                 ZStack(alignment: .topLeading) {
                     MarchStyle.emptyHealth
@@ -174,8 +272,9 @@ private struct VitalityGauge: View {
                     Rectangle().fill(MarchStyle.bright).frame(height: 1)
                 }
             }
-            .frame(height: 8)
-            .padding(1).background(MarchStyle.deep)
+            .frame(height: simple ? 12 : 8)
+            .padding(simple ? 2 : 1)
+            .background(simple ? MarchStyle.gilt : MarchStyle.deep)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Vitality")

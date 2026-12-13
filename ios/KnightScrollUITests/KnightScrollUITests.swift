@@ -6,6 +6,148 @@ final class KnightScrollUITests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
     }
 
+    func testSimpleFirstRun() {
+        let app = launch(simple: true)
+        XCTAssertTrue(app.buttons["play"].waitForExistence(timeout: 5))
+        attachScreenshot("First visit — Play", app: app)
+        app.buttons["play"].tap()
+
+        let hud = app.descendants(matching: .any)
+        let march = hud["hud-march"].firstMatch
+        let hit = app.buttons["control-hit"]
+        let jump = app.buttons["control-jump"]
+        XCTAssertTrue(hit.waitForExistence(timeout: 4))
+        XCTAssertTrue(jump.isHittable)
+        XCTAssertTrue(hit.isHittable)
+        XCTAssertFalse(app.buttons["control-right"].exists)
+        XCTAssertFalse(app.buttons["control-left"].exists)
+        XCTAssertFalse(hud["hud-valor"].firstMatch.exists)
+        XCTAssertFalse(hud["route-progress"].firstMatch.exists)
+        for action in [hit, jump] {
+            XCTAssertGreaterThanOrEqual(min(action.frame.width, action.frame.height), 44)
+        }
+        XCTAssertLessThan(jump.frame.maxX, hit.frame.minX)
+
+        // The lesson waits for input at both encounters. A single tap should
+        // release each stop, with no held direction or simultaneous touches.
+        waitForMeters(march, in: 5...9)
+        XCTAssertEqual(hud["hud-vitality"].firstMatch.value as? String, "100 / 100")
+        attachScreenshot("First visit — safe duel", app: app)
+        hit.tap()
+        waitForMeters(march, in: 15...18)
+        attachScreenshot("First visit — jump the cart", app: app)
+        app.buttons["pause"].tap()
+        app.buttons["resume"].tap()
+        jump.tap()
+        waitForMeters(march, in: 25...80)
+        app.buttons["pause"].tap()
+        app.buttons["home"].tap()
+        XCTAssertTrue(app.buttons["kingdom"].waitForExistence(timeout: 4))
+        app.buttons["kingdom"].tap()
+        XCTAssertTrue(app.buttons["build-bridge"].waitForExistence(timeout: 4),
+                      "Rescuing the crew should bank both supplies even before a fire.")
+    }
+
+    func testSimpleWatchfire() {
+        let app = launch(["-ui-test-watchfire"], simple: true)
+        app.buttons["play"].tap()
+        let health = app.descendants(matching: .any)["hud-vitality"].firstMatch
+        XCTAssertTrue(health.waitForExistence(timeout: 4))
+        let healed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "97 / 100"),
+                                               object: health)
+        wait(for: [healed], timeout: 5)
+        XCTAssertFalse(app.buttons["fire-heal"].exists)
+        XCTAssertTrue(app.buttons["control-hit"].isHittable)
+        attachScreenshot("First fire — automatic recovery", app: app)
+    }
+
+    func testSimpleResultsAndBuilding() {
+        // A ready ad fixture makes an accidental offer immediately observable
+        // without contacting the network.
+        let app = launch(["-ui-test-result", "-ui-test-reward-success"], simple: true, disableAds: false)
+        XCTAssertTrue(app.buttons["play"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["reward-supplies"].exists)
+        app.buttons["play"].tap()
+        let again = app.buttons["again"]
+        XCTAssertTrue(again.waitForExistence(timeout: 5))
+        XCTAssertTrue(again.isHittable)
+        XCTAssertFalse(app.buttons["new-march"].exists)
+        XCTAssertFalse(app.buttons["reward-revive"].exists)
+        attachScreenshot("Homecoming — Again", app: app)
+        app.buttons["kingdom"].tap()
+        let build = app.buttons["build-bridge"]
+        XCTAssertTrue(build.waitForExistence(timeout: 4))
+        XCTAssertTrue(build.isHittable)
+        attachScreenshot("Homecoming — two supplies", app: app)
+        build.tap()
+        XCTAssertFalse(build.exists)
+        attachScreenshot("Homecoming — bridge restored", app: app)
+        app.buttons["kingdom-back"].tap()
+        again.tap()
+        let bridge = app.buttons["crossing-bridge"]
+        XCTAssertTrue(bridge.waitForExistence(timeout: 10), "Again must use the newly repaired bridge.")
+        XCTAssertFalse(app.buttons["crossing-ferry"].exists)
+        XCTAssertTrue(app.buttons["crossing-street"].isHittable)
+        bridge.tap()
+        XCTAssertTrue(app.buttons["control-jump"].waitForExistence(timeout: 4))
+    }
+
+    func testSimpleCrossing() {
+        let app = launch(["-ui-test-town", "-ui-test-crossing"], simple: true)
+        app.buttons["play"].tap()
+        let ferry = app.buttons["crossing-ferry"]
+        XCTAssertTrue(ferry.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["control-hit"].exists)
+        XCTAssertFalse(app.buttons["control-jump"].exists)
+        let march = app.descendants(matching: .any)["hud-march"].firstMatch
+        let stopped = march.value as? String
+        XCTAssertNotNil(stopped)
+        for route in ["bridge", "street", "ferry"] {
+            XCTAssertTrue(app.buttons["crossing-" + route].isHittable)
+        }
+        attachScreenshot("Crossing — choose a path", app: app)
+        app.buttons["pause"].tap()
+        app.buttons["resume"].tap()
+        XCTAssertTrue(ferry.waitForExistence(timeout: 4))
+        XCTAssertEqual(march.value as? String, stopped)
+        ferry.tap()
+        XCTAssertTrue(app.buttons["control-hit"].waitForExistence(timeout: 4))
+        XCTAssertFalse(ferry.exists)
+        attachScreenshot("Crossing — aboard the ferry", app: app)
+    }
+
+    func testSimpleSealChoices() {
+        let app = launch(["-ui-test-town"], simple: true)
+        app.buttons["kingdom"].tap()
+        func reveal() -> [String] {
+            app.buttons["town-looks"].tap()
+            app.buttons["open-seal"].tap()
+            let choices = (0..<3).map { app.buttons["seal-choice-\($0)"] }
+            XCTAssertTrue(choices[0].waitForExistence(timeout: 4))
+            XCTAssertTrue(choices.allSatisfy { $0.isHittable })
+            let names = choices.map { $0.label }
+            XCTAssertEqual(Set(names).count, 3)
+            return names
+        }
+        let choices = reveal()
+        attachScreenshot("Looks — three surprises", app: app)
+        app.buttons["seal-choice-1"].tap()
+        app.buttons["claim-seal"].tap()
+        let unlock = app.staticTexts["seal-reward"]
+        XCTAssertTrue(unlock.waitForExistence(timeout: 4))
+        XCTAssertTrue(unlock.label.localizedCaseInsensitiveContains(choices[1]))
+        attachScreenshot("Looks — chosen item", app: app)
+        app.buttons["seal-done"].tap()
+        XCTAssertFalse(reveal().contains(choices[1]), "An owned cosmetic must leave the draw pool.")
+    }
+
+    private func waitForMeters(_ march: XCUIElement, in range: ClosedRange<Int>) {
+        let values = range.map { "\($0)m" }
+        let arrived = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value IN %@", values as NSArray),
+                                                object: march)
+        wait(for: [arrived], timeout: 6)
+    }
+
     func testStartPauseResumeAndEnd() {
         let app = launch(["-ui-test-supplies"])
         XCTAssertTrue(app.staticTexts["Endless March"].exists)
@@ -210,9 +352,10 @@ final class KnightScrollUITests: XCTestCase {
         XCTAssertFalse(app.buttons["copy-ad-response-id"].exists)
     }
 
-    private func launch(_ arguments: [String] = [], disableAds: Bool = true) -> XCUIApplication {
+    private func launch(_ arguments: [String] = [], simple: Bool = false, disableAds: Bool = true) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = disableAds ? arguments + ["-ui-test-disable-ads"] : arguments
+        app.launchArguments = [simple ? "-ui-test-simple" : "-ui-test-classic"] + arguments
+        if disableAds { app.launchArguments.append("-ui-test-disable-ads") }
         app.launch()
         return app
     }
@@ -241,6 +384,7 @@ final class GoogleDemoSmokeTests: XCTestCase {
     func testLoadAndPresentGooglesSampleRewardedAd() throws {
         XCUIDevice.shared.orientation = .landscapeLeft
         let app = XCUIApplication()
+        app.launchArguments = ["-ui-test-classic"]
         app.launch()
         XCTAssertTrue(app.buttons["start-run"].waitForExistence(timeout: 6))
         let offer = app.buttons["reward-supplies"]

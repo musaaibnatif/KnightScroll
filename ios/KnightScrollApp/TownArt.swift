@@ -38,12 +38,21 @@ enum WardrobeArt {
         case .twilight: return UIColor(red: 0.91, green: 0.38, blue: 0.93, alpha: 1)
         case .ashfall: return UIColor(red: 0.8, green: 0.74, blue: 0.69, alpha: 1)
         case .frostwake: return UIColor(red: 0.43, green: 0.94, blue: 1, alpha: 1)
+        case .blaze: return UIColor(red: 1, green: 0.42, blue: 0.18, alpha: 1)
+        case .star: return UIColor(red: 0.94, green: 0.64, blue: 1, alpha: 1)
+        case .cloud: return UIColor(red: 0.80, green: 0.85, blue: 0.93, alpha: 1)
+        case .jade: return UIColor(red: 0.12, green: 0.95, blue: 0.60, alpha: 1)
+        case .ivy: return UIColor(red: 0.38, green: 0.92, blue: 0.44, alpha: 1)
+        case .leaf: return UIColor(red: 0.66, green: 1, blue: 0.39, alpha: 1)
+        case .solar: return UIColor(red: 1, green: 0.88, blue: 0.13, alpha: 1)
+        case .halo: return UIColor(red: 1, green: 0.95, blue: 0.56, alpha: 1)
+        case .gold: return UIColor(red: 1, green: 0.79, blue: 0.14, alpha: 1)
         }
     }
 }
 
 @MainActor
-private enum TownPixels {
+enum TownPixels {
     // Keep UI asset decoding off the animation's hot path after the first presentation.
     private static let cache = NSCache<NSString, UIImage>()
 
@@ -64,7 +73,7 @@ private enum TownPixels {
     }
 }
 
-private struct TownSprite: View {
+struct TownSprite: View {
     let name: String
     var crop: CGRect?
     var tint: UIColor?
@@ -238,6 +247,9 @@ struct KnightPreview: View {
             if let blade = outfit.blade {
                 if (16...21).contains(tick) {
                     effect(blade, tick - 16, size: 86).offset(x: 38, y: 0)
+                }
+                if outfit.matchedTheme != nil, let steps = outfit.steps, (16...24).contains(tick) {
+                    effect(steps, reduceMotion ? 3 : tick - 16, size: 50).offset(x: 46, y: -22)
                 }
                 if blade == .moonsteel, rank >= 2, (17...22).contains(tick) {
                     effect(.wisp, reduceMotion ? 3 : tick - 16, size: 36).offset(x: 55, y: 3)
