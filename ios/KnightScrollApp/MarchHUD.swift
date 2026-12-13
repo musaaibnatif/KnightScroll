@@ -8,27 +8,28 @@ struct MarchHUD: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let width = min(290, max(204, geometry.size.width * 0.30))
+            let width = min(276, max(210, geometry.size.width * 0.27))
             VStack(spacing: 0) {
-                HStack(alignment: .top, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .top, spacing: 6) {
+                    // One plate keeps the bridge, landing spots and enemy tells in view.
+                    VStack(alignment: .leading, spacing: 4) {
                         stats
                         if !game.run.route.isEmpty {
+                            divider
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(game.run.route).foregroundStyle(MarchStyle.bright)
                                 if !game.run.detail.isEmpty {
                                     Text(game.run.detail).foregroundStyle(MarchStyle.parchment)
                                 }
                             }
-                            .font(MarchStyle.font(10, relativeTo: .caption))
+                            .font(MarchStyle.font(11, relativeTo: .caption))
                             .multilineTextAlignment(.leading)
                             .lineLimit(2).minimumScaleFactor(0.8)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 12).padding(.vertical, 7)
-                            .background { MarchPanel() }
                             .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("route-progress")
                         } else if let feat = game.featTitle {
+                            divider
                             HStack(spacing: 7) {
                                 Diamond()
                                     .fill(game.featCompleted ? MarchStyle.bright : MarchStyle.deep)
@@ -36,16 +37,17 @@ struct MarchHUD: View {
                                 Text(feat)
                                     .font(MarchStyle.font(11, relativeTo: .caption))
                                     .foregroundStyle(game.featCompleted ? MarchStyle.bright : MarchStyle.dim)
+                                    .multilineTextAlignment(.leading)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 14).padding(.vertical, 10)
-                            .background { MarchPanel() }
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel("Feat, " + feat + (game.featCompleted ? ", complete" : ""))
                         }
                     }
+                    .padding(.horizontal, 13).padding(.vertical, 11)
                     .frame(width: width)
+                    .background { MarchPanel() }
                     Spacer(minLength: 0)
                     ForEach(game.run.buffs, id: \.kind) { buff in BuffTile(buff: buff) }
                     Button { game.pause() } label: {
@@ -68,53 +70,66 @@ struct MarchHUD: View {
                     #endif
                 }
                 Spacer(minLength: 0)
-                if game.run.strikeHint {
-                    Text("Watch the raised blade. Hold Strike to swing.")
-                        .font(MarchStyle.font(12, relativeTo: .caption))
-                        .foregroundStyle(MarchStyle.bright)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 12).padding(.vertical, 5)
-                        .background(MarchStyle.void.opacity(0.86))
-                        .allowsHitTesting(false)
-                }
                 CombatControls(move: game.move, jump: game.jump, strike: game.strike,
                                cooldownReady: game.run.cooldownReady)
                     .frame(height: geometry.size.height < 360 ? 48 : 54)
+                    .overlay {
+                        // Leave the contact point visible on short screens, including the ferry.
+                        let gap = geometry.size.width - 2 * (CombatPad.maxClusterWidth + 15)
+                        if game.run.strikeHint && !game.isPractice && gap >= 128 {
+                            Text("Hold Strike to swing")
+                                .font(MarchStyle.font(12, relativeTo: .caption))
+                                .foregroundStyle(MarchStyle.bright)
+                                .multilineTextAlignment(.center)
+                                .lineLimit(2).minimumScaleFactor(0.8)
+                                .padding(.horizontal, 10).padding(.vertical, 5)
+                                .background(MarchStyle.void.opacity(0.86))
+                                .frame(maxWidth: gap)
+                                .allowsHitTesting(false)
+                        }
+                    }
             }
             .padding(.horizontal, 9).padding(.vertical, 5)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
     }
 
-    private var stats: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("VITALITY")
-                .font(MarchStyle.font(11, relativeTo: .caption))
-                .foregroundStyle(MarchStyle.bright)
-                .accessibilityHidden(true)
-            VitalityGauge(health: game.run.health)
-            ZStack {
-                Rectangle().fill(MarchStyle.deep).frame(height: 1)
-                Diamond().fill(MarchStyle.gilt).frame(width: 7, height: 5)
-            }
-            .frame(height: 6)
-            .accessibilityHidden(true)
-            HStack(alignment: .top) {
-                stat("Valor", value: "\(game.run.score)", alignment: .leading, color: MarchStyle.gilt, size: 22)
-                Spacer(minLength: 4)
-                stat("March", value: "\(game.run.meters)m", alignment: .trailing, color: MarchStyle.parchment, size: 17)
-            }
+    private var divider: some View {
+        ZStack {
+            Rectangle().fill(MarchStyle.deep).frame(height: 1)
+            Diamond().fill(MarchStyle.gilt).frame(width: 7, height: 5)
         }
-        .padding(.horizontal, 15).padding(.vertical, 10)
-        .background { MarchPanel() }
+        .frame(height: 6)
+        .accessibilityHidden(true)
     }
 
-    private func stat(_ name: String, value: String, alignment: HorizontalAlignment, color: Color, size: CGFloat) -> some View {
-        VStack(alignment: alignment, spacing: 2) {
+    @ViewBuilder private var stats: some View {
+        VitalityGauge(health: game.run.health)
+        ViewThatFits(in: .horizontal) {
+            counters(stacked: false)
+            counters(stacked: true)
+        }
+    }
+
+    private func counters(stacked: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            stat("Valor", value: "\(game.run.score)", color: MarchStyle.gilt, stacked: stacked, alignment: .leading)
+            Spacer(minLength: 8)
+            stat("March", value: "\(game.run.meters)m", color: MarchStyle.parchment, stacked: stacked, alignment: .trailing)
+        }
+    }
+
+    private func stat(_ name: String, value: String, color: Color, stacked: Bool, alignment: HorizontalAlignment) -> some View {
+        let arrangement = stacked
+            ? AnyLayout(VStackLayout(alignment: alignment, spacing: 2))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 5))
+        return arrangement {
             Text(name.uppercased())
-                .font(MarchStyle.font(10, relativeTo: .caption2)).foregroundStyle(MarchStyle.quiet)
-            Text(value).font(MarchStyle.font(size, relativeTo: .headline)).foregroundStyle(color)
-                .lineLimit(1).minimumScaleFactor(0.7)
+                .font(MarchStyle.font(11, relativeTo: .caption)).foregroundStyle(MarchStyle.dim)
+            Text(value)
+                .font(MarchStyle.font(17, relativeTo: .headline)).foregroundStyle(color)
         }
+        .lineLimit(1).minimumScaleFactor(0.7)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
         .accessibilityValue(value)
@@ -136,12 +151,22 @@ private struct FontProbe: ViewModifier {
 
 private struct VitalityGauge: View {
     let health: Int
-    @ScaledMetric(relativeTo: .caption) private var height: CGFloat = 15
 
     var body: some View {
         let ratio = CGFloat(min(100, max(0, health))) / 100
         let tint = health > 60 ? MarchStyle.goodHealth : (health > 30 ? MarchStyle.midHealth : MarchStyle.lowHealth)
-        ZStack {
+        VStack(spacing: 3) {
+            // Keep the number off the changing fill so it stays legible at any health.
+            HStack {
+                Text("VITALITY")
+                    .font(MarchStyle.font(11, relativeTo: .caption))
+                    .foregroundStyle(MarchStyle.bright)
+                Spacer(minLength: 4)
+                Text("\(health) / 100")
+                    .font(MarchStyle.font(13, relativeTo: .caption))
+                    .foregroundStyle(health <= 30 ? MarchStyle.rune : MarchStyle.parchment)
+            }
+            .lineLimit(1).minimumScaleFactor(0.8)
             GeometryReader { geometry in
                 ZStack(alignment: .topLeading) {
                     MarchStyle.emptyHealth
@@ -149,13 +174,9 @@ private struct VitalityGauge: View {
                     Rectangle().fill(MarchStyle.bright).frame(height: 1)
                 }
             }
-            Text("\(health) / 100")
-                .font(MarchStyle.font(11, relativeTo: .caption))
-                .foregroundStyle(MarchStyle.parchment)
-                .shadow(color: MarchStyle.void, radius: 0, x: 1, y: 1)
+            .frame(height: 8)
+            .padding(1).background(MarchStyle.deep)
         }
-        .frame(height: height)
-        .padding(1).background(MarchStyle.deep)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Vitality")
         .accessibilityValue("\(health) / 100")

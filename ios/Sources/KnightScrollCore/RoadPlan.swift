@@ -1,9 +1,35 @@
 public enum EnemyRole: String, Codable, Sendable {
-    case skeleton, sentry, rusher, captain
+    case skeleton, sentry, rusher, captain, hound, skull, mage
+
+    public static let bestiary: [EnemyRole] = [.hound, .skull, .mage]
+
+    public var title: String {
+        switch self {
+        case .hound: "Ash Hound"
+        case .skull: "Pyre Skull"
+        case .mage: "Ember Mage"
+        case .skeleton: "Skeleton"
+        case .rusher: "Rusher"
+        case .sentry: "Sentry"
+        case .captain: "Captain"
+        }
+    }
+
+    public var advice: String {
+        switch self {
+        case .hound: "Jump as it leaps"
+        case .skull: "Run under the dive"
+        case .mage: "Strike the fireball back"
+        case .sentry: "Strike on the way down"
+        case .rusher: "Jump over the rush"
+        case .captain: "Watch for a change in stance"
+        case .skeleton: "Counter after a miss"
+        }
+    }
 }
 
 public enum Opening: String, CaseIterable, Codable, Sendable {
-    case duel, ramp, sentry
+    case duel, ramp, sentry, hunt, dive, spell
 
     /// A new march changes the very first encounter. A retry reuses the stored choice.
     public static func next(seed: UInt64, excluding previous: Opening?) -> Opening {
@@ -19,6 +45,7 @@ public struct RoadPlan: Codable, Equatable, Sendable {
     public let opening: Opening
     public let reserved: Technique?
     public let practice: Bool
+    public let opponent: EnemyRole?
     public let projects: Set<Project>
     public let crewRescued: Bool
     public let jobs: Set<KingdomJob>
@@ -26,11 +53,13 @@ public struct RoadPlan: Codable, Equatable, Sendable {
     public let captain: CaptainMemory
 
     public init(kingdom: Kingdom = Kingdom(), district: District = .wall, charter: Charter? = nil,
-                opening: Opening = .duel, reserved: Technique? = nil, practice: Bool = false) {
+                opening: Opening = .duel, reserved: Technique? = nil, practice: Bool = false,
+                opponent: EnemyRole? = nil) {
         self.district = district
         self.charter = practice ? nil : charter
         self.opening = opening
-        self.reserved = reserved
+        self.opponent = practice ? opponent.flatMap { EnemyRole.bestiary.contains($0) ? $0 : nil } : nil
+        self.reserved = self.opponent == nil ? reserved : nil
         self.practice = practice
         projects = kingdom.projects
         crewRescued = kingdom.crewRescued

@@ -249,3 +249,29 @@ struct KnightPreview: View {
         }
     }
 }
+
+/// The field guide uses the same animation cells as the live encounter.
+struct CreaturePortrait: View {
+    let role: EnemyRole
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 0.1, paused: reduceMotion)) { timeline in
+            let tick = reduceMotion ? 0 : Int(timeline.date.timeIntervalSinceReferenceDate * 10)
+            switch role {
+            case .hound:
+                TownSprite(name: "hell-hound-idle",
+                           crop: CGRect(x: (tick % 6) * 64, y: 0, width: 64, height: 32))
+            case .skull:
+                TownSprite(name: "fire-skull",
+                           crop: CGRect(x: (tick % 8) * 96, y: 0, width: 96, height: 112))
+            case .mage:
+                TownSprite(name: "wizard", crop: CGRect(x: (tick % 11) * 81, y: 0, width: 81, height: 66))
+            default:
+                EmptyView()
+            }
+        }
+        .frame(width: 100, height: 64)
+        .accessibilityHidden(true)
+    }
+}

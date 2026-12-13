@@ -9,6 +9,10 @@ extension WorldGenerator {
         if plan.practice {
             // The practice yard has no drops or further encounters.
             if index == 0 {
+                if let opponent = plan.opponent {
+                    room.spawn(opponent, at: 560)
+                    return room.finish(opponent.title)
+                }
                 room.step(160, 400)
                 switch plan.reserved {
                 case .falcon: room.spawn(.sentry, at: 520)
@@ -24,6 +28,15 @@ extension WorldGenerator {
             let opening = index == 0 ? plan.opening :
                 Opening.next(seed: roll, excluding: nil)
             switch opening {
+            case .hunt:
+                room.spawn(.hound, at: 635)
+                return room.finish("Hound trail")
+            case .dive:
+                room.spawn(.skull, at: 685)
+                return room.finish("Ashfall")
+            case .spell:
+                room.spawn(.mage, at: 705)
+                return room.finish("Ember court")
             case .duel:
                 room.spawn(.skeleton, at: 520)
                 return room.finish("The old road")
@@ -60,7 +73,12 @@ extension WorldGenerator {
             // the crossing reward has been settled at x = 3,600.
             room.guardChest(at: 1_090)
             return room.finish("Toll gate")
-        case 3, 9:
+        case 3:
+            // One new pattern at a time, away from the toll gate fight.
+            room.spawn(.hound, at: 765)
+            room.pickup(PickupKind.allCases[Int(roll % 3)], at: 1_145)
+            return room.finish("Kennel run")
+        case 9:
             room.pickup(PickupKind.allCases[Int(roll % 3)], at: 715)
             return room.finish("Watchfire approach")
         case 4:
@@ -69,9 +87,12 @@ extension WorldGenerator {
             return room.finish("Guard drill")
         case 5 where plan.isRestored(at: districtIndex):
             return room.special()
+        case 5:
+            room.spawn(.skull, at: 805)
+            return room.finish("Pyre walk")
         case 6:
-            room.spawn(.rusher, at: 820)
-            return room.finish("Runner’s lane")
+            room.spawn(.mage, at: 870)
+            return room.finish("Ember court")
         case 7 where plan.hasSecondFerry:
             room.step(765, 1_120)
             room.step(1_010, 1_465, y: 108)
@@ -213,7 +234,7 @@ private final class RoomBuilder {
         case (.wall, 2):
             step(350, 690)
             step(915, 1_280)
-            spawn(.rusher, at: x)
+            spawn(.skull, at: x)
             return finish("Windward stair")
         case (.wall, _):
             step(145, 465)
@@ -229,7 +250,7 @@ private final class RoomBuilder {
         case (.gatehouse, 1):
             step(270, 560)
             step(910, 1_275)
-            spawn(.rusher, at: x)
+            spawn(.hound, at: x)
             chest(at: 1_150, y: 54)
             return finish("Portcullis")
         case (.gatehouse, 2):
@@ -250,7 +271,7 @@ private final class RoomBuilder {
         case (.crypt, 1):
             step(180, 575)
             step(970, 1_360)
-            spawn(.sentry, at: x)
+            spawn(.mage, at: x)
             chest(at: 1_190, y: 54)
             return finish("Reliquary")
         case (.crypt, 2):

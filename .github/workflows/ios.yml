@@ -45,7 +45,9 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")" = com.knightscroll.game
           for asset in ActorFrames.json knight_idle_0.png skeleton_attack_7.png chest_open.png pickup_shield.png \
             Bridge.png CyanShip.png CyanMarket.png CyanKeep.png CyanWorkshops.png castle.png torch.png torch2.png \
-            arc0{1..6}.png spark.png glint.png mara.png ivo.png nell.png orren.png ada.png cart.png; do
+            arc0{1..6}.png spark.png glint.png mara.png ivo.png nell.png orren.png ada.png cart.png \
+            hell-hound-{idle,run,jump}.png fire-skull.png wizard.png fireball.png enemy-death.png \
+            {swish,hit,hurt,guard,loot,watchfire,magic}.wav; do
             test -s "$app/GameAssets/$asset"
           done
           cmp "ios/KnightScrollApp/GameAssets/Broken Console Bold.ttf" "$app/GameAssets/Broken Console Bold.ttf"
@@ -96,6 +98,7 @@ jobs:
               -derivedDataPath DerivedData -parallel-testing-enabled NO \
               -only-testing:KnightScrollUITests/KnightScrollUITests/testWatchfireRecoveryAndKingdomRepair \
               -only-testing:KnightScrollUITests/KnightScrollUITests/testRestoredTownArmoryPracticeAndCharter \
+              -only-testing:KnightScrollUITests/KnightScrollUITests/testBestiaryDrillsBeforeRestoringTown \
               -resultBundlePath "Greywatch${label}.xcresult" </dev/null
             xcrun simctl shutdown "$udid" || true
           done < /tmp/greywatch-devices

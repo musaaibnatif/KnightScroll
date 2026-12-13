@@ -227,6 +227,7 @@ extension GameSession {
 extension GameSession {
     public var routeTitle: String {
         guard let plan else { return "" }
+        if let opponent = plan.opponent { return "Practice / " + opponent.title }
         if plan.practice { return "Forge / " + (plan.reserved?.title ?? "Captain") }
         let district = plan.district(at: journey.districtIndex)
         return "\(district.title)  ·  Fire \(journey.nextFireMeters)m"
@@ -234,6 +235,7 @@ extension GameSession {
 
     public var routeDetail: String {
         guard let plan else { return "" }
+        if let opponent = plan.opponent { return opponent.advice }
         if plan.practice {
             switch plan.reserved {
             case .falcon: return "Strike on the way down"
@@ -243,8 +245,13 @@ extension GameSession {
             }
         }
         let x = player.x - Double(journey.districtIndex) * RoadState.districtWidth
-        if !plan.crewRescued && !journey.rescued { return "Rescue the builders at 25m" }
         if road.onFerry { return "Clear the deck before docking" }
+        if let threat = enemies.first(where: {
+            $0.health > 0 && $0.role.isCreature && (-160...490).contains($0.x - player.x)
+        }) {
+            return threat.role.advice
+        }
+        if !plan.crewRescued && !journey.rescued { return "Rescue the builders at 25m" }
         if !journey.crossed && x < 2_050 && x > 1_030 {
             if plan.projects.isSuperset(of: [.bridge, .ferry]) { return "Jump left to sail, right to climb" }
             if plan.projects.contains(.bridge) { return "Jump right at the bridge" }

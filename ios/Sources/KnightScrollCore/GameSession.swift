@@ -49,7 +49,7 @@ public struct MarchChest: Equatable, Sendable {
 
 /// A cue describes an outcome of a real contact, never an additional damage source.
 public enum BattleCue: String, Equatable, Sendable {
-    case guardBreak, counter, rebound, block, cleaveHeal, airJump, braced
+    case guardBreak, counter, rebound, block, cleaveHeal, airJump, braced, reflect, cast
 }
 
 public struct Fighter: Equatable, Sendable {
@@ -65,9 +65,21 @@ public struct Fighter: Equatable, Sendable {
     public internal(set) var grounded = true
     public internal(set) var action = FighterAction.idle
     public fileprivate(set) var actionTicks = 0
-    public fileprivate(set) var cooldownTicks = 0
+    public internal(set) var cooldownTicks = 0
     public var cooldownMax: Int { id == -1 ? 25 : (isElite ? 30 : 40) }
-    public var visualScale: Double { isElite ? 3.2 : 2.3 }
+    public var visualScale: Double {
+        if action == .dead && role.isCreature { return 1.3 }
+        switch role {
+        case .hound: return 2.2
+        case .skull: return 0.75
+        case .mage: return 2.1
+        default: return isElite ? 3.2 : 2.3
+        }
+    }
+    public internal(set) var ember: Ember?
+    var leapStride = 0.0
+    var deathLift = 0.0
+    var lifeTicks = 0
     public var visualPose: ActorPose {
         switch action {
         case .idle: .idle
@@ -81,6 +93,7 @@ public struct Fighter: Equatable, Sendable {
     }
 
     public var visualFrame: Int {
+        if role.isCreature { return creatureFrame }
         let frame = animationTicks * 5 / 27  // 90 ms per reference sprite at 60 Hz.
         switch visualPose {
         case .idle: return frame % (id == -1 ? 10 : 11)
@@ -94,8 +107,8 @@ public struct Fighter: Equatable, Sendable {
     }
 
     public var placement: ActorPlacement {
-        ActorPlacement(actor: id == -1 ? .knight : .skeleton, pose: visualPose,
-                       index: visualFrame, x: x, y: y, facing: facing, scale: visualScale)
+        ActorPlacement(actor: id == -1 ? .knight : role.actor, pose: visualPose,
+                       index: visualFrame, x: x, y: y + creatureLift, facing: facing, scale: visualScale)
     }
 
     let spawnX: Double
@@ -116,7 +129,7 @@ public struct Fighter: Equatable, Sendable {
             (canMove || action == .react || action == .windup)
     }
     public var rushing: Bool { rushStance && (action == .windup || action == .strike) }
-    public var vulnerable: Bool { action == .recover && swingTargets.isEmpty && !countered }
+    public var vulnerable: Bool { action == .recover && swingTargets.isEmpty && !countered && ember == nil }
 
     /// 0 = none, 1 = half damage, 2 = a full block. Shield always takes priority.
     public internal(set) var guardCharge = 0
@@ -151,7 +164,7 @@ public struct Fighter: Equatable, Sendable {
         self.role = role
         rushStance = role == .rusher || (role == .captain && captainRushFirst)
         facing = id == -1 ? 1 : -1
-        maxHealth = id == -1 ? 100 : Int(Double(isElite ? 70 : 40) * (1 + 0.2 * Double(tier)))
+        maxHealth = id == -1 ? 100 : Int(Double(isElite ? 70 : role.baseHealth) * (1 + 0.2 * Double(tier)))
         health = maxHealth
     }
 
@@ -159,6 +172,10 @@ public struct Fighter: Equatable, Sendable {
 
     mutating func enter(_ next: FighterAction) {
         guard action != next else { return }
+        if next == .dead {
+            deathLift = creatureLift
+            ember = nil
+        }
         let wasAttack = visualPose == .attack
         action = next
         actionTicks = 0
@@ -208,11 +225,16 @@ public struct Fighter: Equatable, Sendable {
 
     mutating func advance() {
         if grounded { airJumpGranted = false }
+        lifeTicks += 1
         actionTicks += 1
         animationTicks += 1
         cooldownTicks = max(0, cooldownTicks - 1)
         invulnerability = max(0, invulnerability - 1)
         stunImmunity = max(0, stunImmunity - 1)
+        if let attack = role.pattern {
+            advanceCreature(attack)
+            return
+        }
         let frame = animationTicks * 5 / 27
         switch visualPose {
         case .attack:
@@ -258,6 +280,7 @@ public struct GameSession {
     public private(set) var firstEncounterCompleted = false
     public private(set) var endReason: EndReason?
     public private(set) var defeatedByElite = false
+    public private(set) var defeatedBy: EnemyRole?
     public private(set) var hasRevived = false
     public var strikeHint: Bool {
         guard firstEncounterStarted, !firstEncounterCompleted, player.canMove, player.cooldownTicks == 0,
@@ -270,6 +293,7 @@ public struct GameSession {
     let world: WorldGenerator
     private let frames: ActorFrames
     private let firstSpawnX: Double?
+    private let firstAlertRange: Double
     private var random: CombatRandom
     private var sectionIndex = -1
     private var spawnFrontier = -1.0
@@ -280,7 +304,9 @@ public struct GameSession {
         world = WorldGenerator(seed: seed, order: order, plan: plan)
         if let plan, plan.practice, let skill = plan.reserved { techniques = [skill] }
         self.frames = frames
-        firstSpawnX = world.section(at: 0).enemies.first(where: { $0.id == 0 })?.x
+        let first = world.section(at: 0).enemies.first(where: { $0.id == 0 })
+        firstSpawnX = first?.x
+        firstAlertRange = first?.role.pattern.map { max(425, $0.range) } ?? 340
         random = CombatRandom(seed: seed)
         streamWorld()
     }
@@ -298,6 +324,7 @@ public struct GameSession {
         hasRevived = true
         endReason = nil
         defeatedByElite = false
+        defeatedBy = nil
         events.removeAll(keepingCapacity: true)
         player.health = 50
         player.y = 0
@@ -311,7 +338,9 @@ public struct GameSession {
         player.swingTargets.removeAll(keepingCapacity: true)
         // advance() decrements before collisions, so ticks 1 through 120 are protected.
         player.invulnerability = 120 + 1
-        for i in enemies.indices where enemies[i].health > 0 && enemies[i].visualPose == .attack {
+        for i in enemies.indices where enemies[i].health > 0 {
+            enemies[i].ember = nil
+            guard enemies[i].visualPose == .attack else { continue }
             enemies[i].enter(.idle)
             enemies[i].cooldownTicks = enemies[i].cooldownMax
             enemies[i].swingTargets.removeAll(keepingCapacity: true)
@@ -327,7 +356,7 @@ public struct GameSession {
         movePlayer(input)
         distance = max(distance, player.x - Self.startX)
         streamWorld()
-        if !firstEncounterStarted, let firstSpawnX, player.x >= firstSpawnX - 340 {
+        if !firstEncounterStarted, let firstSpawnX, player.x >= firstSpawnX - firstAlertRange {
             firstEncounterStarted = true
             events.append(.duelStarted)
         }
@@ -351,7 +380,7 @@ public struct GameSession {
         }
         if let plan { updateJourney(plan) }
         let cutoff = player.x - 1_500
-        enemies.removeAll { ($0.action == .dead && $0.actionTicks >= 84) || $0.x < cutoff }
+        enemies.removeAll { ($0.action == .dead && $0.actionTicks >= ($0.role.isCreature ? 24 : 84)) || $0.x < cutoff }
         pickups.removeAll { $0.x < cutoff }
         chests.removeAll { $0.x < cutoff }
     }
@@ -479,13 +508,14 @@ public struct GameSession {
             if buffTicks[.damage] != nil { damage *= 2 }
             if critical { damage = damage * 18 / 10 }
             enemies[i].health = max(0, enemies[i].health - damage)
-            events.append(.hit(targetID: enemies[i].id, x: enemies[i].x, y: enemies[i].y,
+            events.append(.hit(targetID: enemies[i].id, x: enemies[i].x, y: enemy.placement.y,
                                damage: damage, critical: critical))
             if player.swingTargets.count == 2 { events.append(.cleave) }
             if enemies[i].health == 0 {
                 enemies[i].enter(.dead)
                 rewardKill(enemies[i])
-            } else if enemies[i].stunImmunity == 0 && enemies[i].visualPose != .attack {
+            } else if enemies[i].stunImmunity == 0 &&
+                        (enemies[i].visualPose != .attack || (enemy.role == .mage && enemy.action == .windup)) {
                 enemies[i].enter(.hit)
                 enemies[i].stunImmunity = 40
             }
@@ -551,9 +581,19 @@ public struct GameSession {
 
     private mutating func updateEnemy(_ i: Int) {
         var enemy = enemies[i]
-        if enemy.health > 0 && abs(enemy.x - player.x) > 1_100 { return }
+        if enemy.health > 0 && abs(enemy.x - player.x) > 1_100 {
+            enemies[i].ember = nil
+            return
+        }
         enemy.advance()
-        if enemy.canMove {
+        if let pattern = enemy.role.pattern, enemy.health > 0 {
+            enemy.updateCreature(toward: player, inLane: road.canInteract(with: enemy.id), attack: pattern)
+            if enemy.role == .mage {
+                updateSpell(&enemy)
+                enemies[i] = enemy
+                return
+            }
+        } else if enemy.canMove {
             let delta = player.x - enemy.x
             let withinHeight = plan == nil ? player.y < 105 : abs(player.y - enemy.y) < 100
             let nearby = abs(delta) <= 340 && withinHeight && sharesLane(with: enemy) &&
@@ -586,38 +626,81 @@ public struct GameSession {
         let clearedRush = enemy.rushing && !player.grounded && player.y - enemy.y >= 48
         if enemy.action == .strike && !enemy.swingTargets.contains(player.id) &&
             sharesLane(with: enemy) && !clearedRush &&
+            !(enemy.role == .hound && player.y >= enemy.y + 35) &&
             frames.overlap(enemy.placement, player.placement) {
-            enemy.swingTargets.insert(player.id)
-            if player.invulnerability == 0 {
-                let tier = 1 + 0.15 * Double(enemy.tier)
-                let low = Int(Double(enemy.isElite ? 12 : 8) * tier)
-                let high = Int(Double(enemy.isElite ? 22 : 16) * tier)
-                var damage = random.roll(low...high)
-                if buffTicks[.shield] != nil {
-                    damage = max(1, damage / 2)
-                } else if player.guardCharge > 0 {
-                    let full = player.guardCharge == 2
-                    player.guardCharge = 0
-                    events.append(.battle(.block, targetID: enemy.id))
-                    if full {
-                        player.invulnerability = 30
-                        enemies[i] = enemy
-                        return
-                    }
-                    damage = max(1, damage / 2)
-                }
-                player.health = max(0, player.health - damage)
-                player.invulnerability = 30
-                player.enter(player.health == 0 ? .dead : .hit)
-                events.append(.hit(targetID: player.id, x: player.x, y: player.y,
-                                   damage: damage, critical: false))
-                if player.health == 0 {
-                    endReason = .defeated
-                    defeatedByElite = enemy.isElite
-                }
-            }
+            takeHit(from: &enemy)
         }
         enemies[i] = enemy
+    }
+
+    private mutating func updateSpell(_ enemy: inout Fighter) {
+        guard var shot = enemy.ember else { return }
+        enemy.ember = nil
+        guard road.canInteract(with: enemy.id), shot.age < 115 else { return }
+        if shot.age == 0 && !shot.reflected { events.append(.battle(.cast, targetID: enemy.id)) }
+        shot.age += 1
+        shot.x += shot.speed
+        if shot.reflected {
+            if abs(shot.x - enemy.x) <= 25 {
+                let damage = enemy.health
+                enemy.health = 0
+                enemy.enter(.dead)
+                events.append(.hit(targetID: enemy.id, x: enemy.x, y: enemy.y, damage: damage, critical: true))
+                rewardKill(enemy)
+                return
+            }
+        } else {
+            let ahead = (shot.x - player.x) * Double(player.facing)
+            let height = shot.y - player.y
+            // The knight's two active frames reach about 140 points ahead.
+            // Only the forward arc can return an incoming ember.
+            if player.action == .strike, shot.speed * Double(player.facing) < 0,
+               (0...142).contains(ahead), (-6...88).contains(height) {
+                shot.reflected = true
+                shot.speed = -shot.speed * 1.7
+                shot.age = 0
+                events.append(.battle(.reflect, targetID: enemy.id))
+            } else if abs(ahead) <= 31 && (-10...95).contains(height) {
+                takeHit(from: &enemy)
+                return
+            } else if (shot.x - player.x) * Double(enemy.facing) > 36 {
+                // A clean jump leaves a brief counter window. The ember is
+                // spent once it has gone past the player, never behind them.
+                return
+            }
+        }
+        enemy.ember = shot
+    }
+
+    private mutating func takeHit(from enemy: inout Fighter) {
+        enemy.swingTargets.insert(player.id)
+        guard player.invulnerability == 0 else { return }
+        let tier = 1 + 0.15 * Double(enemy.tier)
+        let low = Int(Double(enemy.isElite ? 12 : 8) * tier)
+        let high = Int(Double(enemy.isElite ? 22 : 16) * tier)
+        var damage = random.roll(low...high)
+        if buffTicks[.shield] != nil {
+            damage = max(1, damage / 2)
+        } else if player.guardCharge > 0 {
+            let full = player.guardCharge == 2
+            player.guardCharge = 0
+            events.append(.battle(.block, targetID: enemy.id))
+            if full {
+                player.invulnerability = 30
+                return
+            }
+            damage = max(1, damage / 2)
+        }
+        player.health = max(0, player.health - damage)
+        player.invulnerability = 30
+        player.enter(player.health == 0 ? .dead : .hit)
+        events.append(.hit(targetID: player.id, x: player.x, y: player.y,
+                           damage: damage, critical: false))
+        if player.health == 0 {
+            endReason = .defeated
+            defeatedByElite = enemy.isElite
+            defeatedBy = enemy.role
+        }
     }
 
     private mutating func collectLoot() {

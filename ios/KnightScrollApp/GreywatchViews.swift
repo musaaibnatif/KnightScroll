@@ -38,7 +38,7 @@ private extension View {
 }
 
 private enum Quarter: String, CaseIterable {
-    case town, route, armory, forge
+    case town, route, armory, forge, bestiary
 }
 
 @MainActor
@@ -98,6 +98,8 @@ struct GreywatchView: View {
                     ArmoryView(game: game)
                 case .forge:
                     ForgeView(game: game, dismiss: dismiss)
+                case .bestiary:
+                    BestiaryView(game: game, dismiss: dismiss)
                 }
             }
             .id(tab)
@@ -703,5 +705,57 @@ struct WatchfireView: View {
         Button("Back") { pending = nil }
             .buttonStyle(GateKey())
             .accessibilityIdentifier("fire-back")
+    }
+}
+
+@MainActor
+private struct BestiaryView: View {
+    @ObservedObject var game: GameCoordinator
+    let dismiss: () -> Void
+    @State private var chosen = EnemyRole.hound
+
+    private var lesson: String {
+        switch chosen {
+        case .hound: "Wait for the crouch. Jump as the hound leaps, turn and strike when it lands."
+        case .skull: "Run under the dive. Turn and hit the skull while it hovers near the ground."
+        case .mage: "Face the fireball. Strike just before it reaches you to send it back, or jump over it."
+        default: chosen.advice
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                ForEach(EnemyRole.bestiary, id: \.self) { role in
+                    Button {
+                        chosen = role
+                    } label: {
+                        VStack(spacing: 3) {
+                            CreaturePortrait(role: role)
+                            Text(role.title).lineLimit(1).minimumScaleFactor(0.8)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(GateKey(lit: role == chosen))
+                    .accessibilityAddTraits(role == chosen ? .isSelected : [])
+                    .accessibilityIdentifier("foe-" + role.rawValue)
+                }
+            }
+            HStack(spacing: 12) {
+                Text(lesson).foregroundStyle(MarchStyle.parchment)
+                    .font(MarchStyle.font(13, relativeTo: .body))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button("Practice") {
+                    dismiss()
+                    game.practice(nil, against: chosen)
+                }
+                .buttonStyle(GateKey(lit: true))
+                .accessibilityLabel("Practice against " + chosen.title)
+                .accessibilityIdentifier("drill-" + chosen.rawValue)
+            }
+            .gatePlate()
+            Text("Practice is open from the start. Your records and supplies stay the same.").gateNote()
+        }
     }
 }

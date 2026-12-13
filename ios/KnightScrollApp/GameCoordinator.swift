@@ -44,6 +44,18 @@ final class GameCoordinator: ObservableObject {
     @Published var selectedDistrict = District.wall
     @Published var selectedCharter: Charter?
     @Published var reservedTechnique: Technique?
+    @Published var soundEnabled: Bool {
+        didSet {
+            defaults.set(!soundEnabled, forKey: "march.soundDisabled")
+            scene.soundEnabled = soundEnabled
+        }
+    }
+    @Published var hapticsEnabled: Bool {
+        didSet {
+            defaults.set(!hapticsEnabled, forKey: "march.hapticsDisabled")
+            scene.hapticsEnabled = hapticsEnabled
+        }
+    }
     @Published var showEffects: Bool {
         didSet {
             defaults.set(!showEffects, forKey: "march.effectsDisabled")
@@ -146,6 +158,7 @@ final class GameCoordinator: ObservableObject {
         let testSuite = "com.knightscroll.GreywatchUITest"
         let townFixture = ProcessInfo.processInfo.arguments.contains("-ui-test-town")
         let isolated = townFixture || ProcessInfo.processInfo.arguments.contains("-ui-test-watchfire")
+            || ProcessInfo.processInfo.arguments.contains("-ui-test-bestiary")
         let defaults = isolated ? (UserDefaults(suiteName: testSuite) ?? defaults) : defaults
         if isolated { defaults.removePersistentDomain(forName: testSuite) }
         if townFixture {
@@ -167,6 +180,8 @@ final class GameCoordinator: ObservableObject {
         self.research = KingdomStudy(defaults: defaults)
         self.experiment = research.experiment
         self.showEffects = !defaults.bool(forKey: "march.effectsDisabled")
+        self.soundEnabled = !defaults.bool(forKey: "march.soundDisabled")
+        self.hapticsEnabled = !defaults.bool(forKey: "march.hapticsDisabled")
         self.lastOpening = defaults.string(forKey: "march.lastOpening").flatMap(Opening.init(rawValue:))
         self.recorder = PlaytestRecorder(defaults: defaults)
         let experiment = Bundle.main.object(forInfoDictionaryKey: "KnightScrollAdExperiment") as? String
@@ -187,6 +202,8 @@ final class GameCoordinator: ObservableObject {
         scene.onUpdate = { [weak self] status in self?.receive(status) }
         scene.onEvent = { [weak self] event in self?.receive(event) }
         scene.showEffects = showEffects
+        scene.soundEnabled = soundEnabled
+        scene.hapticsEnabled = hapticsEnabled
         scene.onProgress = { [weak self] events in self?.receiveProgress(events) }
         research.setMenuVisible(true)
         completeAutomaticRepair()
@@ -555,12 +572,13 @@ extension GameCoordinator {
         return item
     }
 
-    func practice(_ technique: Technique?) {
-        guard !adBusy, !playtestEnabled, kingdom.projects.contains(.forge),
+    func practice(_ technique: Technique?, against opponent: EnemyRole? = nil) {
+        guard !adBusy, !playtestEnabled,
+              opponent.map({ EnemyRole.bestiary.contains($0) }) ?? kingdom.projects.contains(.forge),
               [.title, .result, .practiceResult].contains(phase) else { return }
         if let technique { reservedTechnique = technique }
         research.setMenuVisible(false)
-        plan = RoadPlan(kingdom: kingdom, reserved: technique, practice: true)
+        plan = RoadPlan(kingdom: kingdom, reserved: technique, practice: true, opponent: opponent)
         run = RunDisplay()
         fire = nil
         backgroundedDuringRun = false
@@ -571,7 +589,7 @@ extension GameCoordinator {
 
     func repeatPractice() {
         guard phase == .practiceResult, let plan, plan.practice else { return }
-        practice(plan.reserved)
+        practice(plan.reserved, against: plan.opponent)
     }
 
     func chooseFire(_ technique: Technique?, replacing: Technique? = nil, heal: Bool = false, shield: Bool = false) {

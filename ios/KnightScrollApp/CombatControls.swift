@@ -44,6 +44,58 @@ private enum Key: CaseIterable {
         default: return 0
         }
     }
+
+    static let spacing: CGFloat = 8
+    static let maxWidth: CGFloat = 76
+
+    func frame(in bounds: CGRect) -> CGRect {
+        let width = min(Self.maxWidth, max(44, (bounds.width - 24) / 5.5))
+        let x: CGFloat
+        switch self {
+        case .left: x = bounds.minX
+        case .right: x = bounds.minX + width + Self.spacing
+        case .jump: x = bounds.maxX - 2 * width - Self.spacing
+        case .strike: x = bounds.maxX - width
+        }
+        return CGRect(x: x, y: bounds.minY, width: width, height: bounds.height)
+    }
+}
+
+/// Keep each thumb on its original pair. A deliberate slide between action
+/// keys lets a player jump and swing without taking a thumb off movement.
+private struct PadContact: Equatable {
+    private let movement: Bool
+    private(set) var key: Key?
+    private(set) var striking: Bool
+
+    init?(at point: CGPoint, in bounds: CGRect) {
+        guard bounds.contains(point), let start = Key.allCases.first(where: {
+            $0.frame(in: bounds).insetBy(dx: -Key.spacing / 2, dy: 0).contains(point)
+        }) else { return nil }
+        movement = start.direction != 0
+        key = start
+        striking = start == .strike
+    }
+
+    mutating func slide(to point: CGPoint, in bounds: CGRect) {
+        // Leaving the pad releases input. Only movement can resume on re-entry.
+        guard key != nil || movement else { return }
+        let first: Key = movement ? .left : .jump
+        let last: Key = movement ? .right : .strike
+        let pair = first.frame(in: bounds).union(last.frame(in: bounds))
+        let drift: CGFloat = key == nil ? 0 : 20
+        guard pair.insetBy(dx: -drift, dy: -drift).contains(point) else {
+            key = nil
+            striking = false
+            return
+        }
+        // Hold the previous direction over the seam. Action keys require a
+        // further 8 pt of travel so a little drift can't trigger a jump.
+        let threshold = Key.spacing / 2 + (movement ? 0 : 8)
+        guard key == nil || abs(point.x - pair.midX) >= threshold else { return }
+        key = point.x < pair.midX ? first : last
+        if key == .strike { striking = true }
+    }
 }
 
 private final class KeyFace: UIControl {
@@ -63,6 +115,7 @@ private final class KeyFace: UIControl {
         let config = UIImage.SymbolConfiguration(pointSize: 19, weight: .bold)
         symbol = UIImageView(image: UIImage(systemName: key.symbol, withConfiguration: config))
         super.init(frame: .zero)
+        isMultipleTouchEnabled = true
         isAccessibilityElement = true
         accessibilityLabel = key.label
         accessibilityTraits = [.button]
@@ -152,6 +205,8 @@ private final class KeyFace: UIControl {
 }
 
 final class CombatPad: UIView {
+    static let maxClusterWidth = 2 * Key.maxWidth + Key.spacing
+
     var move: (Int) -> Void = { _ in }
     var jump: () -> Void = {}
     var strike: (Bool) -> Void = { _ in }
@@ -162,7 +217,7 @@ final class CombatPad: UIView {
     }
     private var faces: [Key: KeyFace] = [:]
     // Keep the most recently engaged direction last so a second thumb can override the first.
-    private var held: [(touch: UITouch, key: Key)] = []
+    private var held: [(touch: UITouch, contact: PadContact)] = []
     private var accessibleDirection: Key?
     private var accessibleStrike = false
     private var currentStrike = false
@@ -187,44 +242,38 @@ final class CombatPad: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let width = min(76, max(44, (bounds.width - 24) / 5.5))
-        let spacing: CGFloat = 8
         for key in Key.allCases {
-            let x: CGFloat
-            switch key {
-            case .left: x = 0
-            case .right: x = width + spacing
-            case .jump: x = bounds.width - 2 * width - spacing
-            case .strike: x = bounds.width - width
-            }
-            faces[key]?.frame = CGRect(x: x, y: 0, width: width, height: bounds.height)
+            faces[key]?.frame = key.frame(in: bounds)
         }
     }
 
-    private func key(at touch: UITouch) -> Key? {
-        let point = touch.location(in: self)
-        return Key.allCases.first { faces[$0]?.frame.contains(point) == true }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { releaseAll() }
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
-            guard let key = key(at: touch) else { continue }
-            held.append((touch, key))
-            if key == .jump { jump() }
+            guard let contact = PadContact(at: touch.location(in: self), in: bounds) else { continue }
+            held.append((touch, contact))
+            if contact.key == .jump { jump() }
         }
         refresh()
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        for touch in touches {
-            let oldKey = held.first { $0.touch === touch }?.key
-            let newKey = key(at: touch)
-            guard oldKey != newKey else { continue }
-            held.removeAll { $0.touch === touch }
-            // Slide between directions. Jump and strike need a fresh press.
-            if let newKey, newKey.direction != 0 { held.append((touch, newKey)) }
+        var changed = false
+        for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
+            guard let index = held.firstIndex(where: { $0.touch === touch }) else { continue }
+            var contact = held[index].contact
+            contact.slide(to: touch.location(in: self), in: bounds)
+            guard contact != held[index].contact else { continue }
+            held.remove(at: index)
+            held.append((touch, contact))
+            if contact.key == .jump { jump() }
+            changed = true
         }
-        refresh()
+        if changed { refresh() }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { release(touches) }
@@ -252,18 +301,23 @@ final class CombatPad: UIView {
     }
 
     private func refresh() {
-        let direction = held.last { $0.key.direction != 0 }?.key.direction ?? accessibleDirection?.direction ?? 0
+        let active = held.last { ($0.contact.key?.direction ?? 0) != 0 }?.contact.key ?? accessibleDirection
+        let direction = active?.direction ?? 0
         if direction != currentDirection {
             currentDirection = direction
             move(direction)
         }
-        let isStriking = held.contains { $0.key == .strike } || accessibleStrike
+        let isStriking = held.contains { $0.contact.striking } || accessibleStrike
         if currentStrike != isStriking {
             currentStrike = isStriking
             strike(isStriking)
         }
         for (key, face) in faces {
-            face.light(held.contains { $0.key == key } || accessibleDirection == key || (key == .strike && accessibleStrike))
+            switch key {
+            case .left, .right: face.light(active == key)
+            case .jump: face.light(held.contains { $0.contact.key == .jump })
+            case .strike: face.light(isStriking)
+            }
         }
     }
 }

@@ -1,6 +1,7 @@
 import KnightScrollCore
 import SpriteKit
 import UIKit
+import AVFAudio
 
 struct RunStatus: Equatable {
     let fire: FireOffer?
@@ -53,7 +54,14 @@ final class GameScene: SKScene {
     private var movement = 0
     private var jumpPressed = false
     private var strikeHeld = false
-    private var strikePressed = false
+    private var strikeBuffer = 0
+    private let feedback = MarchFeedback()
+    var soundEnabled = true {
+        didSet { feedback.sound = soundEnabled }
+    }
+    var hapticsEnabled = true {
+        didSet { feedback.haptics = hapticsEnabled }
+    }
     private var hitStopTicks = 0
     #if DEBUG
     private var preparedTestDuel = false
@@ -163,7 +171,12 @@ final class GameScene: SKScene {
         movement = 0
         jumpPressed = false
         strikeHeld = false
-        strikePressed = false
+        strikeBuffer = 0
+        if paused {
+            if session.fire == nil { feedback.silence() }
+        } else {
+            feedback.prepare()
+        }
         effects.isPaused = paused
         clock.reset()
     }
@@ -174,7 +187,7 @@ final class GameScene: SKScene {
 
     func jump() { if playing { jumpPressed = true } }
     func setStrike(_ held: Bool) {
-        if playing && held && !strikeHeld { strikePressed = true }
+        if playing && held && !strikeHeld { strikeBuffer = session.plan == nil ? 1 : 6 }
         strikeHeld = playing && held
     }
 
@@ -196,8 +209,13 @@ final class GameScene: SKScene {
                 hitStopTicks -= 1
                 continue
             }
-            session.step(GameInput(move: Double(movement), jump: jumpPressed, attack: strikeHeld || strikePressed))
-            strikePressed = false
+            // A quick tap just before recovery ends should fire on the first legal tick.
+            let oldAction = session.player.action
+            session.step(GameInput(move: Double(movement), jump: jumpPressed, attack: strikeHeld || strikeBuffer > 0))
+            let beganSwing = session.player.action == .windup && oldAction != .windup
+            strikeBuffer = beganSwing ? 0 : max(0, strikeBuffer - 1)
+            feedback.play(session.events, swung: beganSwing)
+            battleLine = 0
             jumpPressed = false
             var rewards: [KingdomEvent] = []
             for event in session.events {
@@ -261,7 +279,7 @@ final class GameScene: SKScene {
                 actors.addChild(node.root)
             }
             let deathFrame: Int? = fighter.id == session.player.id && session.endReason != nil ? defeatTicks / 4 : nil
-            node.draw(fighter, deathFrame: deathFrame, art: art)
+            node.draw(fighter, deathFrame: deathFrame, tick: session.tick, art: art)
             let distant = session.road.onFerry && fighter.id != session.player.id && !session.road.isDeckEnemy(fighter.id)
             node.root.alpha = distant ? 0.18 : 1
             if fighter.id == session.player.id {
@@ -308,6 +326,8 @@ final class GameScene: SKScene {
         }
     }
 
+    private var battleLine = 0
+
     private func show(_ event: GameEvent) {
         switch event {
         case .hit(let target, let x, let y, let damage, let critical):
@@ -345,8 +365,13 @@ final class GameScene: SKScene {
             case .cleaveHeal: "REAPER"
             case .airJump: "JUMP READY"
             case .braced: "STRIKE FROM ABOVE"
+            case .reflect: "REFLECT"
+            case .cast: ""
             }
-            showText(message, x: session.player.x, y: session.player.y + 146, color: 0x9fe9ff, size: 16)
+            guard !message.isEmpty else { return }
+            showText(message, x: session.player.x, y: session.player.y + 146 + Double(battleLine * 22),
+                     color: 0x9fe9ff, size: 16)
+            battleLine += 1
         }
     }
 
@@ -405,9 +430,12 @@ final class GameScene: SKScene {
     }
 
     private func publishStatus() {
-        let defeat = defeatTicks >= Self.defeatDuration
-            ? (session.defeatedByElite ? "An elite skeleton ended your march." : "A skeleton ended your march.")
-            : nil
+        var defeat: String?
+        if defeatTicks >= Self.defeatDuration {
+            let enemy = session.defeatedBy ?? .skeleton
+            let name = enemy == .skeleton && session.defeatedByElite ? "Elite skeleton" : enemy.title
+            defeat = name + "  ·  " + enemy.advice
+        }
         let buffs = PickupKind.allCases.compactMap { kind -> BuffDisplay? in
             guard let remaining = session.buffTicks[kind], remaining > 0 else { return nil }
             return BuffDisplay(kind: kind, remainingTicks: remaining)
@@ -477,11 +505,34 @@ final class GameArt {
 
     func texture(named name: String) -> SKTexture? { textures[name] }
 
-    func fighter(for placement: ActorPlacement, deathFrame: Int?) -> SKTexture? {
+    // Cache subtextures. Every actor shares the original nearest-filtered source sheets.
+    func cell(_ name: String, index: Int, count: Int) -> SKTexture? {
+        let key = "\(name)#\(index)"
+        if let cached = textures[key] { return cached }
+        guard let sheet = texture(named: name), count > 0 else { return nil }
+        let part = CGRect(x: CGFloat(index) / CGFloat(count), y: 0, width: 1 / CGFloat(count), height: 1)
+        let texture = SKTexture(rect: part, in: sheet)
+        texture.filteringMode = .nearest
+        textures[key] = texture
+        return texture
+    }
+
+    func draw(_ sprite: SKSpriteNode, at placement: ActorPlacement, deathFrame: Int?) {
         let frame = frames.frame(actor: placement.actor, pose: deathFrame == nil ? placement.pose : .death,
                                  index: deathFrame ?? placement.index)
         let name = String(frame.texture.dropLast(".png".count))
-        return texture(named: name)
+        let strip = frame.strip
+        let width = Double(strip?.width ?? frames.width)
+        let height = Double(strip?.height ?? frames.height)
+        if let strip {
+            sprite.texture = cell(name, index: strip.index, count: strip.count)
+        } else {
+            sprite.texture = texture(named: name)
+        }
+        sprite.anchorPoint = CGPoint(x: Double(strip?.anchorX ?? frames.anchorX) / width,
+                                     y: 1 - Double(strip?.anchorY ?? frames.anchorY) / height)
+        sprite.size = CGSize(width: width * placement.scale, height: height * placement.scale)
+        sprite.xScale = CGFloat(placement.facing) * (strip == nil ? 1 : -1)
     }
 }
 
@@ -521,6 +572,8 @@ private final class FighterNode {
     private let health = SKSpriteNode(color: .clear, size: .zero)
     private let cooldownTrack = SKSpriteNode(color: .clear, size: .zero)
     private let cooldownFill = SKSpriteNode(color: .clear, size: .zero)
+    private var fireball: SKSpriteNode?
+    private var warming = false
     private let tell = outlinedLabel("!", size: 24, color: 0xffdc82)
     private let eliteLabel = outlinedLabel("ELITE", size: 13, color: 0xffc850)
     private var stance: SKNode?
@@ -578,41 +631,81 @@ private final class FighterNode {
         for child in [fallback, sprite, bar, cooldownTrack, tierPips, tell, eliteLabel] { root.addChild(child) }
     }
 
-    func draw(_ fighter: Fighter, deathFrame: Int?, art: GameArt) {
+    func draw(_ fighter: Fighter, deathFrame: Int?, tick: Int, art: GameArt) {
         let placement = fighter.placement
-        let width = Double(art.frames.width)
-        let height = Double(art.frames.height)
         root.position = CGPoint(x: placement.x, y: placement.y)
         root.zPosition = knight ? 3 : 2
-        sprite.texture = art.fighter(for: placement, deathFrame: deathFrame)
-        sprite.anchorPoint = CGPoint(x: Double(art.frames.anchorX) / width,
-                                     y: Double(art.frames.height - art.frames.anchorY) / height)
-        sprite.size = CGSize(width: width * placement.scale, height: height * placement.scale)
-        sprite.xScale = CGFloat(placement.facing)
+        art.draw(sprite, at: placement, deathFrame: deathFrame)
+        if let ember = fighter.ember {
+            let node: SKSpriteNode
+            if let fireball {
+                node = fireball
+            } else {
+                node = SKSpriteNode(color: .white, size: CGSize(width: 36, height: 36))
+                node.zPosition = 4
+                root.addChild(node)
+                fireball = node
+            }
+            node.texture = art.cell("fireball", index: (tick / 4) % 3, count: 3)
+            node.position = CGPoint(x: ember.x - placement.x, y: ember.y - placement.y)
+            node.xScale = ember.speed > 0 ? -1 : 1
+            node.color = UIColor(hex: 0x96eaff)
+            node.colorBlendFactor = ember.reflected ? 0.6 : 0
+            node.isHidden = node.texture == nil
+        } else {
+            fireball?.isHidden = true
+        }
+        sprite.color = .white
+        sprite.colorBlendFactor = fighter.action == .hit && fighter.actionTicks < 5 &&
+            !UIAccessibility.isReduceMotionEnabled ? 0.33 : 0
         sprite.isHidden = sprite.texture == nil
         fallback.isHidden = !sprite.isHidden
         fallback.alpha = fighter.health == 0 ? 0.35 : 1
-        bar.position.y = 40 * CGFloat(placement.scale) + 5
+        let top: CGFloat = switch fighter.role {
+        case .hound: 67
+        case .skull: 77
+        case .mage: 115
+        default: 40 * CGFloat(placement.scale)
+        }
+        bar.position.y = top + 5
         cooldownTrack.position.y = bar.position.y + 8
         tierPips.position.y = bar.position.y + 15
         eliteLabel.position.y = bar.position.y + 14
         tell.position.y = bar.position.y + (fighter.isElite ? 29 : 21)
         bar.isHidden = knight || fighter.health == 0
         health.size.width = barWidth * CGFloat(fighter.health) / CGFloat(fighter.maxHealth)
-        cooldownTrack.isHidden = fighter.health == 0 || fighter.cooldownTicks == 0
-        cooldownFill.size.width = cooldownWidth * CGFloat(fighter.cooldownTicks) / CGFloat(fighter.cooldownMax)
+        let charging = !knight && fighter.action == .windup
+        cooldownTrack.isHidden = fighter.health == 0 || (!charging && fighter.cooldownTicks == 0)
+        if warming != charging {
+            warming = charging
+            cooldownFill.color = UIColor(hex: charging ? 0xffb151 : 0xc864c8)
+            cooldownTrack.size.height = charging ? 4 : 2
+            cooldownFill.size.height = cooldownTrack.size.height
+        }
+        let fraction = charging ? fighter.windupProgress : Double(fighter.cooldownTicks) / Double(fighter.cooldownMax)
+        cooldownFill.size.width = cooldownWidth * CGFloat(fraction)
         tierPips.isHidden = fighter.health == 0
         eliteLabel.isHidden = !fighter.isElite || fighter.health == 0 || fighter.role == .captain
         tell.isHidden = knight || fighter.action != .windup
         if !knight, fighter.role != .skeleton {
-            let cue = fighter.health == 0 ? "" : fighter.vulnerable ? "COUNTER" :
-                      fighter.rushing ? "RUSH!" : fighter.braced ? "GUARD" :
-                      fighter.role == .captain ? "CAPTAIN" : fighter.role == .rusher ? "RUSHER" : "SENTRY"
+            let cue: String
+            if fighter.health == 0 { cue = "" }
+            else if fighter.role == .mage && fighter.ember != nil { cue = fighter.ember?.reflected == true ? "" : "REFLECT" }
+            else if fighter.vulnerable { cue = "COUNTER" }
+            else if fighter.rushing { cue = "RUSH!" }
+            else if fighter.braced { cue = "GUARD" }
+            else if fighter.role.isCreature && (charging || fighter.action == .strike) {
+                switch fighter.role {
+                case .hound: cue = "LEAP!"
+                case .skull: cue = "DIVE!"
+                default: cue = "CAST!"
+                }
+            } else { cue = fighter.role.title.uppercased() }
             if cue != previousStance {
                 stance?.removeFromParent()
                 previousStance = cue
                 if !cue.isEmpty {
-                    let color: UInt32 = fighter.rushing ? 0xff784b : fighter.vulnerable ? 0xa8efb0 : 0xffdc82
+                    let color: UInt32 = fighter.rushing || (charging && fighter.role.isCreature) ? 0xff784b : fighter.vulnerable ? 0xa8efb0 : 0xffdc82
                     let label = outlinedLabel(cue, size: 13, color: color)
                     label.position.y = bar.position.y + 19
                     label.zPosition = 3
@@ -620,6 +713,7 @@ private final class FighterNode {
                     stance = label
                 }
             }
+            tell.isHidden = !charging || fighter.role.isCreature
             tell.position.y = bar.position.y + 35
             tierPips.isHidden = true
         }
@@ -646,5 +740,70 @@ private extension UIColor {
     convenience init(hex: UInt32) {
         self.init(red: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255,
                   blue: CGFloat(hex & 255) / 255, alpha: 1)
+    }
+}
+
+/// Short, optional cues. One player per sample bounds mixing and keeps a
+/// two-enemy cleave from playing a stack of identical sounds in the same tick.
+@MainActor
+private final class MarchFeedback {
+    var sound = true {
+        didSet { if !sound { silence() } }
+    }
+    var haptics = true
+    private var samples: [String: AVAudioPlayer] = [:]
+    private let light = UIImpactFeedbackGenerator(style: .light)
+    private let heavy = UIImpactFeedbackGenerator(style: .medium)
+
+    func prepare() {
+        if haptics { light.prepare() }
+        guard sound, samples.isEmpty else { return }
+        // Respect the silent switch and allow background music to continue.
+        do { try AVAudioSession.sharedInstance().setCategory(.ambient) } catch { return }
+        let volumes: [String: Float] = ["swish": 0.14, "hit": 0.24, "hurt": 0.40, "guard": 0.42,
+                                        "loot": 0.21, "watchfire": 0.22, "magic": 0.13]
+        for (name, volume) in volumes {
+            guard let url = Bundle.main.url(forResource: name, withExtension: "wav", subdirectory: "GameAssets"),
+                  let player = try? AVAudioPlayer(contentsOf: url) else { continue }
+            player.volume = volume
+            player.prepareToPlay()
+            samples[name] = player
+        }
+    }
+
+    func silence() {
+        for sample in samples.values where sample.isPlaying { sample.stop() }
+    }
+
+    private func play(_ cue: String) {
+        guard sound, let sample = samples[cue] else { return }
+        sample.currentTime = 0
+        sample.play()
+    }
+
+    func play(_ events: [GameEvent], swung: Bool) {
+        guard sound || haptics else { return }
+        if swung { play("swish") }
+        var hurt = false, hit = false, clash = false, loot = false, cast = false, lit = false
+        for event in events {
+            switch event {
+            case .hit(let target, _, _, _, _):
+                if target == -1 { hurt = true } else { hit = true }
+            case .battle(.cast, _): cast = true
+            case .battle(.guardBreak, _), .battle(.counter, _), .battle(.reflect, _),
+                 .battle(.block, _), .battle(.braced, _): clash = true
+            case .pickup, .chestOpened: loot = true
+            case .progress(.fire): lit = true
+            default: break
+            }
+        }
+        if hurt {
+            play("hurt")
+            if haptics { heavy.impactOccurred(intensity: 0.8) }
+        } else if clash || hit {
+            play(clash ? "guard" : "hit")
+            if haptics { light.impactOccurred(intensity: clash ? 0.75 : 0.4) }
+        }
+        if lit { play("watchfire") } else if loot { play("loot") } else if cast { play("magic") }
     }
 }

@@ -10,6 +10,18 @@ A native landscape swordfighter for iPhone and iPad. March as far as you can and
 
 Personal bests, feats and kingdom progress stay on the device. Deleting the app or erasing a simulator can remove these saves. Debug uses Google’s test ads. Release ads require the publisher’s IDs, consent configuration, privacy policy and reporting channel. [AdMob and App Store setup](AD_SETUP.md)
 
+## Meet the new enemies
+
+Open **Kingdom → Bestiary** and choose a portrait to try a one-on-one drill. You can practice immediately on a fresh install. Drills leave the kingdom, personal records and rewards alone. The first normal march still begins with the skeleton duel. After that, the road can open with any of six encounters. The new enemies also appear further down the road.
+
+| Enemy | Warning | Response |
+| --- | --- | --- |
+| Ash Hound | It crouches and locks its direction. | Jump as it springs. Turn and counter on landing. |
+| Pyre Skull | It hovers overhead before diving. | Run underneath it and turn to hit it while it is low. |
+| Ember Mage | A fireball forms over its hand. | Interrupt the cast, jump over the shot or face it and time a Strike. A reflected shot defeats the caster when it returns. |
+
+The gold bar above a foe fills before the attack. A missed attack can expose a **Counter** opening. Slide from Jump to Strike on the way down, or slide from Strike to Jump to leap while swinging. A short tap just before the cooldown ends is accepted for six simulation ticks. **Settings** has separate sound and haptic switches. Your iPhone’s silent mode also mutes game audio.
+
 ## First two marches
 
 **Play** starts immediately. Use Left and Right to move, tap Jump, and tap or hold Strike. Let an enemy swing past you, then strike during its recovery to counter. Strike on the way down to break a braced guard. Elites block their lane. Speed lets you pass them.
@@ -43,5 +55,5 @@ Run `swift test --package-path ios` and `swift test --package-path ios -c releas
 
 - `Sources/KnightScrollCore` contains the deterministic 60 Hz simulation, route snapshots, streaming rooms, combat and kingdom save. The layout, combat, watchfire offers and cosmetic draws have independent randomness.
 - `KnightScrollApp` uses SpriteKit, UIKit for simultaneous input and SwiftUI for menus and the HUD. Backgrounding pauses play. Reviving uses supported footing. A watchfire remains paused until a choice is made.
-- `GameAssets` contains all 109 original actor frames. The new overlays are visual only. [Artwork sources and licenses](GREYWATCH_ASSETS.md)
+- `GameAssets` contains all 109 original actor frames plus the three new enemies, effects and seven sound effects. The cosmetic overlays are visual only. [Artwork, audio and licenses](GREYWATCH_ASSETS.md)
 - The original flat route remains available to participants in the two original studies. Leave those studies in **Settings** to return to Greywatch. The two new [opt-in local studies](PLAYTEST.md) use the expanded road.

@@ -1,7 +1,6 @@
 import KnightScrollCore
 import SpriteKit
 import UIKit
-import UIKit
 
 /// Landmarks share the simulation's section lifetime. Only the boat moves
 /// every tick. A fire, rescue or opened vault invalidates its own room.
@@ -96,7 +95,7 @@ final class RoadScenery {
                 case .ironOath: "Dodge, then counter"
                 case nil: "Watch the captain's stance"
                 }
-                sign(drill, group, x: 565, y: 218)
+                if plan.opponent == nil { sign(drill, group, x: 565, y: 218) }
             }
             return
         }

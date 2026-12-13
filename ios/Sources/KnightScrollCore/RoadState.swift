@@ -105,7 +105,8 @@ public struct RoadState: Sendable {
         if player.velocityY > 0 {
             leftEdgeGrace = 0
             queuedJump = 0
-        } else if queuedJump > 0 && (player.grounded || leftEdgeGrace > 0) && player.canMove {
+        } else if queuedJump > 0 && (player.grounded || leftEdgeGrace > 0) &&
+                    (player.canMove || player.visualPose == .attack) {
             player.velocityY = 11
             leftEdgeGrace = 0
             queuedJump = 0

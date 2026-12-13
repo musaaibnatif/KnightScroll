@@ -14,22 +14,27 @@ struct KnightScrollApp: App {
     }
 }
 
-// The completed game's keyboard legend uses a square, dark key with a gilt top edge.
+// Keep the original square, gilt-edged keys. Invert the main action for contrast.
 private struct MenuAction: ButtonStyle {
     var prominent = false
+    @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        let face = prominent
+            ? (configuration.isPressed ? MarchStyle.gilt : MarchStyle.bright)
+            : (configuration.isPressed ? MarchStyle.stone : MarchStyle.iron)
+        return configuration.label
             .font(MarchStyle.font(14, relativeTo: .headline))
-            .foregroundStyle(prominent ? MarchStyle.bright : MarchStyle.parchment)
-            .padding(.horizontal, 13)
+            .foregroundStyle(prominent ? MarchStyle.void : MarchStyle.parchment)
+            .padding(.horizontal, 13).padding(.vertical, 4)
             .frame(minWidth: 44, minHeight: 44)
-            .background(configuration.isPressed ? MarchStyle.deep : MarchStyle.iron)
+            .background(face)
             .overlay { Rectangle().strokeBorder(prominent ? MarchStyle.gilt : MarchStyle.deep) }
             .overlay(alignment: .top) {
-                Rectangle().fill(prominent ? MarchStyle.bright : MarchStyle.gilt)
+                Rectangle().fill(prominent ? MarchStyle.parchment : MarchStyle.gilt)
                     .frame(height: 1).padding(.horizontal, 2).padding(.top, 1)
             }
+            .opacity(enabled ? 1 : 0.6)
             .contentShape(Rectangle())
     }
 }
@@ -45,7 +50,7 @@ private struct CenteredMenu<Content: View>: View {
                     .padding(.horizontal, 16).padding(.vertical, 12)
                     .frame(maxWidth: .infinity, minHeight: geometry.size.height)
             }
-            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
         }
     }
 }
@@ -68,41 +73,8 @@ private struct GameScreen: View {
                 if showSettings {
                     PlaytestSettings(game: game) { showSettings = false }
                 } else {
-                    CenteredMenu {
-                        VStack(spacing: 7) {
-                            Text("ENDLESS MARCH").font(MarchStyle.font(34, relativeTo: .largeTitle))
-                                .accessibilityLabel("Endless March").accessibilityAddTraits(.isHeader)
-                            if !game.playtestEnabled {
-                                Button { game.visitTown() } label: { GatePanorama(kingdom: game.kingdom) }
-                                    .buttonStyle(.plain).accessibilityIdentifier("gate-panorama")
-                                Text(gatePrompt)
-                                    .font(MarchStyle.font(12, relativeTo: .subheadline))
-                                    .foregroundStyle(MarchStyle.gilt)
-                            }
-                            bests
-                            if game.playtestEnabled, let title = game.featTitle { feat(title) }
-                            HStack(spacing: 8) {
-                                if !game.playtestEnabled {
-                                    Button("Kingdom") { game.visitTown() }.buttonStyle(MenuAction())
-                                        .accessibilityIdentifier("kingdom")
-                                }
-                                Button("Play") { game.start() }.buttonStyle(MenuAction(prominent: true))
-                                    .accessibilityIdentifier("start-run")
-                                Button("Settings") { showSettings = true }.buttonStyle(MenuAction())
-                            }
-                            if game.canWatchSupplies {
-                                Button("Watch ad · Start with 10s Shield") { game.watchSupplies() }
-                                    .buttonStyle(MenuAction())
-                                    .disabled(game.adBusy)
-                                    .accessibilityIdentifier("reward-supplies")
-                                    .onAppear { game.sawAdOffer(.supplies) }
-                            }
-                            adNotice
-                        }
-                        .padding(.horizontal, 16).padding(.vertical, 10)
-                        .background { MarchPanel() }
-                    }
-                    .onAppear { game.enableAdChoices() }
+                    CenteredMenu { titlePanel }
+                        .onAppear { game.enableAdChoices() }
                 }
             case .town:
                 GreywatchView(game: game, dismiss: game.leaveTown)
@@ -126,30 +98,20 @@ private struct GameScreen: View {
             case .paused:
                 MarchHUD(game: game).allowsHitTesting(false).accessibilityHidden(true)
                 MarchStyle.void.opacity(160.0 / 255).ignoresSafeArea()
-                CenteredMenu {
-                    Text("PAUSED").font(MarchStyle.font(38, relativeTo: .largeTitle))
-                        .accessibilityLabel("Paused").accessibilityAddTraits(.isHeader)
-                    if !game.isPractice, let title = game.featTitle { feat(title) }
-                    if !game.run.route.isEmpty {
-                        Text(game.run.route).foregroundStyle(MarchStyle.gilt)
-                        if !game.run.detail.isEmpty { Text(game.run.detail) }
-                    }
-                    HStack(spacing: 12) {
-                        Button("Tap to resume") { game.resume() }
-                            .buttonStyle(MenuAction(prominent: true))
-                            .accessibilityLabel("Resume").accessibilityIdentifier("resume")
-                        Button("End run") { game.returnToTitle() }.buttonStyle(MenuAction())
-                    }
-                }
+                CenteredMenu { pausePanel }
             case .result:
                 MarchStyle.void.opacity(200.0 / 255).ignoresSafeArea()
                 VStack(spacing: 0) {
                     CenteredMenu {
-                        Text("YOU HAVE FALLEN").font(MarchStyle.font(35, relativeTo: .largeTitle))
-                            .foregroundStyle(Color(red: 200.0 / 255, green: 70.0 / 255, blue: 70.0 / 255))
+                        Text("YOU HAVE FALLEN").font(MarchStyle.font(31, relativeTo: .largeTitle))
+                            .foregroundStyle(MarchStyle.rune)
                             .accessibilityAddTraits(.isHeader)
-                        if let reason = game.run.defeat { Text(reason).foregroundStyle(MarchStyle.dim) }
+                        if let reason = game.run.defeat { Text(reason).accessibilityIdentifier("defeat-reason") }
                         resultCard
+                        if !game.playtestEnabled && !returnPrompt.isEmpty {
+                            Text(returnPrompt).foregroundStyle(MarchStyle.bright)
+                                .accessibilityIdentifier("return-prompt")
+                        }
                         if game.canWatchRevive {
                             Button("Watch ad · Revive with 50 Vitality") { game.watchRevive() }
                                 .buttonStyle(MenuAction())
@@ -159,11 +121,6 @@ private struct GameScreen: View {
                                 .onAppear { game.sawAdOffer(.revive) }
                         }
                         adNotice
-                        if !game.playtestEnabled && !game.homecoming.isEmpty {
-                            Text(game.homecoming).foregroundStyle(MarchStyle.bright)
-                        }
-                        if game.improvedBest { Text("NEW PERSONAL BEST").foregroundStyle(MarchStyle.bright) }
-                        bests
                         if let title = game.featTitle { feat(title) }
                         if game.playtestEnabled { PlaytestFeedback(game: game) }
                     }
@@ -187,6 +144,53 @@ private struct GameScreen: View {
         .onChange(of: scenePhase) { _, next in game.handle(next) }
     }
 
+    private var titlePanel: some View {
+        VStack(spacing: 8) {
+            Text("KNIGHTSCROLL").font(MarchStyle.font(34, relativeTo: .largeTitle))
+                .lineLimit(1).minimumScaleFactor(0.65)
+                .accessibilityLabel("KnightScroll").accessibilityAddTraits(.isHeader)
+            Text("ENDLESS MARCH").font(MarchStyle.font(13, relativeTo: .headline))
+                .tracking(2).foregroundStyle(MarchStyle.gilt)
+                .accessibilityLabel("Endless March").accessibilityAddTraits(.isHeader)
+            if !game.playtestEnabled {
+                Button { game.visitTown() } label: { GatePanorama(kingdom: game.kingdom) }
+                    .buttonStyle(.plain).accessibilityIdentifier("gate-panorama")
+                    .accessibilityHint("Visit the kingdom.")
+                Text(gatePrompt)
+                    .font(MarchStyle.font(13, relativeTo: .subheadline))
+                    .foregroundStyle(MarchStyle.bright)
+            }
+            if game.bestMeters == 0 && game.bestScore == 0 && !game.playtestEnabled {
+                Text("Hold Right to move. Hold Strike to swing.")
+                    .font(MarchStyle.font(12, relativeTo: .subheadline))
+                    .foregroundStyle(MarchStyle.dim)
+            } else {
+                bests
+            }
+            if game.playtestEnabled, let title = game.featTitle { feat(title) }
+            HStack(spacing: 8) {
+                if !game.playtestEnabled {
+                    Button("Kingdom") { game.visitTown() }.buttonStyle(MenuAction())
+                        .accessibilityIdentifier("kingdom")
+                }
+                Button { game.start() } label: { Text("Play").frame(minWidth: 82) }
+                    .buttonStyle(MenuAction(prominent: true))
+                    .accessibilityIdentifier("start-run")
+                Button("Settings") { showSettings = true }.buttonStyle(MenuAction())
+            }
+            if game.canWatchSupplies {
+                Button("Watch ad · Start with 10s Shield") { game.watchSupplies() }
+                    .buttonStyle(MenuAction())
+                    .disabled(game.adBusy)
+                    .accessibilityIdentifier("reward-supplies")
+                    .onAppear { game.sawAdOffer(.supplies) }
+            }
+            adNotice
+        }
+        .padding(.horizontal, 18).padding(.vertical, 15)
+        .background { MarchPanel() }
+    }
+
     @ViewBuilder private var adNotice: some View {
         if let notice = game.adNotice {
             Text(notice).font(MarchStyle.font(12, relativeTo: .footnote))
@@ -197,30 +201,79 @@ private struct GameScreen: View {
 
     private var gatePrompt: String {
         let town = game.kingdom
-        if !town.crewRescued { return "Rescue the builders at 25m" }
-        if town.projects.isEmpty { return "Your builders are home. Choose a crossing." }
+        if !town.crewRescued { return "Rescue Mara and Ivo at 25m" }
+        if town.projects.isEmpty { return "Kingdom  /  Build the bridge or ferry" }
         if town.seals > 0 { return "Armory  /  \(town.seals) " + (town.seals == 1 ? "Forge Seal" : "Forge Seals") }
         let purpose = game.selectedCharter?.title ?? "Free march"
+        if town.projects.contains(.keep) {
+            return "\(game.selectedDistrict.title)  /  \(purpose)  /  \(town.banners.count) of 6 banners"
+        }
         let stock = town.supplies == 1 ? "1 supply" : "\(town.supplies) supplies"
         return "\(game.selectedDistrict.title)  /  \(purpose)  /  \(stock)"
     }
 
-    private var resultCard: some View {
-        HStack(spacing: 0) {
-            scoreColumn("VALOR", "\(game.run.score)", color: MarchStyle.gilt)
-            Rectangle().fill(MarchStyle.deep).frame(width: 1).padding(.vertical, 3)
-            scoreColumn("MARCH", "\(game.run.meters)m", color: MarchStyle.parchment)
+    private var returnPrompt: String {
+        if game.gateChanged { return "March from gate to use your new buildings." }
+        if game.kingdom.crewRescued && game.kingdom.projects.isEmpty {
+            return "Mara and Ivo are home. Build a crossing in Kingdom."
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.vertical, 12)
-        .frame(maxWidth: 360)
+        return game.homecoming
+    }
+
+    private var pausePanel: some View {
+        VStack(spacing: 12) {
+            Text("PAUSED").font(MarchStyle.font(30, relativeTo: .largeTitle))
+                .accessibilityLabel("Paused").accessibilityAddTraits(.isHeader)
+            if !game.run.route.isEmpty {
+                Text(game.run.route).foregroundStyle(MarchStyle.gilt)
+                if !game.run.detail.isEmpty { Text(game.run.detail) }
+            }
+            if !game.isPractice, let title = game.featTitle { feat(title) }
+            if !game.playtestEnabled {
+                Text("To break a guard, slide from Jump to Strike as you fall.")
+                    .font(MarchStyle.font(12, relativeTo: .subheadline))
+                    .foregroundStyle(MarchStyle.dim)
+            }
+            if !game.run.buffs.isEmpty {
+                Text(game.run.buffs.map { "\($0.kind.rawValue.capitalized) \($0.seconds)s" }.joined(separator: "   /   "))
+                    .foregroundStyle(MarchStyle.goodHealth)
+            }
+            HStack(spacing: 12) {
+                Button("Resume") { game.resume() }
+                    .buttonStyle(MenuAction(prominent: true))
+                    .accessibilityIdentifier("resume")
+                Button("End run") { game.returnToTitle() }.buttonStyle(MenuAction())
+            }
+        }
+        .padding(.horizontal, 22).padding(.vertical, 16)
+        .background { MarchPanel() }
+    }
+
+    private var resultCard: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 0) {
+                scoreColumn("VALOR", "\(game.run.score)", color: MarchStyle.gilt)
+                Rectangle().fill(MarchStyle.deep).frame(width: 1).padding(.vertical, 3)
+                scoreColumn("FOES SLAIN", "\(game.run.kills)", color: MarchStyle.parchment)
+                Rectangle().fill(MarchStyle.deep).frame(width: 1).padding(.vertical, 3)
+                scoreColumn("MARCH", "\(game.run.meters)m", color: MarchStyle.parchment)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            if game.improvedBest {
+                Text("NEW PERSONAL BEST").foregroundStyle(MarchStyle.bright)
+            }
+            bests
+        }
+        .padding(.vertical, 14).padding(.horizontal, 12)
+        .frame(maxWidth: 440)
         .background { MarchPanel() }
     }
 
     private func scoreColumn(_ name: String, _ value: String, color: Color) -> some View {
         VStack(spacing: 5) {
             Text(name).font(MarchStyle.font(11, relativeTo: .caption)).foregroundStyle(MarchStyle.dim)
-            Text(value).font(MarchStyle.font(26, relativeTo: .title)).foregroundStyle(color)
+            Text(value).font(MarchStyle.font(24, relativeTo: .title)).foregroundStyle(color)
+                .lineLimit(1).minimumScaleFactor(0.65)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
@@ -251,8 +304,18 @@ private struct GameScreen: View {
             }
         }
         .buttonStyle(MenuAction()).accessibilityLabel("Retry same route")
-        Button("March from gate") { game.start() }.buttonStyle(MenuAction(prominent: true))
-            .accessibilityIdentifier("new-march")
+        Button { game.start() } label: {
+            VStack(spacing: 2) {
+                Text("March from gate")
+                if !game.playtestEnabled {
+                    Text("New road").font(MarchStyle.font(10, relativeTo: .caption))
+                }
+            }
+        }
+        .buttonStyle(MenuAction(prominent: true))
+        .accessibilityLabel("March from gate")
+        .accessibilityHint(game.playtestEnabled ? "Start a fresh march." : "Start a new road with the latest kingdom changes.")
+        .accessibilityIdentifier("new-march")
         Button("Menu") { game.returnToTitle() }.buttonStyle(MenuAction())
     }
 }
@@ -343,6 +406,11 @@ private struct PlaytestSettings: View {
                         .accessibilityLabel("Settings").accessibilityAddTraits(.isHeader)
                     Toggle("Knight effects", isOn: $game.showEffects)
                         .frame(minHeight: 44).padding(.horizontal, 8)
+                    HStack(spacing: 24) {
+                        Toggle("Sounds", isOn: $game.soundEnabled).accessibilityIdentifier("game-sounds")
+                        Toggle("Haptics", isOn: $game.hapticsEnabled).accessibilityIdentifier("game-haptics")
+                    }
+                    .frame(minHeight: 44).padding(.horizontal, 8)
                     Text("Local playtest").foregroundStyle(MarchStyle.gilt).accessibilityAddTraits(.isHeader)
                     if game.study != nil || game.experiment != nil {
                         Text("Enrolled in " + enrolledName).foregroundStyle(MarchStyle.dim)

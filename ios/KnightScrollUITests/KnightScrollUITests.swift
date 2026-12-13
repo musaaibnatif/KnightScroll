@@ -110,6 +110,25 @@ final class KnightScrollUITests: XCTestCase {
         attachScreenshot("Greywatch — Crypt", app: app)
     }
 
+    func testBestiaryDrillsBeforeRestoringTown() {
+        let app = launch(["-ui-test-bestiary"])
+        for foe in ["hound", "skull", "mage"] {
+            XCTAssertTrue(app.buttons["kingdom"].waitForExistence(timeout: 4))
+            app.buttons["kingdom"].tap()
+            XCTAssertTrue(app.staticTexts["kingdom-wallet"].label.contains("0 supplies"))
+            app.buttons["kingdom-tab-bestiary"].tap()
+            app.buttons["foe-" + foe].tap()
+            if foe == "mage" { attachScreenshot("Bestiary — tactics", app: app) }
+            let drill = app.buttons["drill-" + foe]
+            XCTAssertTrue(drill.waitForExistence(timeout: 4))
+            drill.tap()
+            XCTAssertTrue(app.buttons["pause"].waitForExistence(timeout: 5))
+            attachScreenshot("Bestiary — " + foe, app: app)
+            app.buttons["pause"].tap()
+            app.buttons["End run"].tap()
+        }
+    }
+
     func testHeldStrikeEarnsValorThroughTheTouchControls() {
         let app = launch(["-ui-test-combat"])
         app.buttons["start-run"].tap()
