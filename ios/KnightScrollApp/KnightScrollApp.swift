@@ -10,9 +10,81 @@ struct KnightScrollApp: App {
     @StateObject private var game = GameCoordinator()
 
     var body: some Scene {
-        WindowGroup { GameScreen(game: game) }
+        WindowGroup {
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-ui-test-alignment") {
+                AlignmentSheet()
+            } else {
+                GameScreen(game: game)
+            }
+            #else
+            GameScreen(game: game)
+            #endif
+        }
     }
 }
+
+#if DEBUG
+/// Each pair has the same 148 × 104 viewport and fixed pose. No timeline or camera drift.
+@MainActor
+private struct AlignmentSheet: View {
+    @State private var rendered = Set<Int>()
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Text("Swing alignment")
+                .font(MarchStyle.font(15))
+                .accessibilityIdentifier(rendered.count == 4 ? "alignment-ready" : "alignment-loading")
+            row(theme: .frost, facing: 1)
+            row(theme: .sun, facing: -1)
+        }
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black.ignoresSafeArea())
+        .statusBarHidden()
+    }
+
+    private func row(theme: CosmeticTheme, facing: Int) -> some View {
+        HStack(spacing: 16) {
+            ForEach(1...2, id: \.self) { frame in
+                VStack(spacing: 3) {
+                    Text("\(theme.title) · \(frame == 1 ? "High" : "Low") · Gameplay / Armory")
+                        .font(.system(size: 13, weight: .medium))
+                    HStack(spacing: 0) {
+                        AlignmentCanvas(frame: frame, facing: facing, theme: theme) {
+                            rendered.insert(frame * facing)
+                        }
+                        .frame(width: 148, height: 104)
+                        AlignmentPreview(frame: frame, facing: facing, theme: theme)
+                            .frame(width: 148, height: 104)
+                            .background(Color(red: 0.05, green: 0.08, blue: 0.13))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@MainActor
+private struct AlignmentCanvas: UIViewRepresentable {
+    let frame: Int
+    let facing: Int
+    let theme: CosmeticTheme
+    let didRender: () -> Void
+
+    func makeUIView(context: Context) -> SKView {
+        let view = SKView(frame: CGRect(x: 0, y: 0, width: 148, height: 104))
+        view.ignoresSiblingOrder = true
+        let scene = alignmentScene(frame: frame, facing: facing, theme: theme)
+        // Advance on SpriteKit's own clock so an attached but still blank SKView is never ready.
+        scene.run(.sequence([.wait(forDuration: 0.1), .run(didRender)]))
+        view.presentScene(scene)
+        return view
+    }
+
+    func updateUIView(_ view: SKView, context: Context) {}
+}
+#endif
 
 // Keep the original square, gilt-edged keys. Invert the main action for contrast.
 struct MenuAction: ButtonStyle {

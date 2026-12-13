@@ -14,7 +14,7 @@ The PNGs listed here live in `KnightScrollApp/GameAssets`. Their creators made t
 
 ## Resident and cart frames
 
-These six PNGs are lossless copies of the first displayed GIF frames under `opp2_sprites/sprites/`. The dimensions, transparent margins and pixel colors are preserved. The other sixteen PNGs in the table above are original source files, some with shorter filenames. The app selects and displays frames at runtime. Cosmetic overlays are separate from the actor masks.
+These six PNGs are lossless copies of the first displayed GIF frames under `opp2_sprites/sprites/`. The dimensions, transparent margins and pixel colors are preserved. The other sixteen PNGs in the table above are original source files, some with shorter filenames. The app selects and displays frames at runtime. The six standalone arcs serve as item or unlock icons. During combat and previews the blade palette applies only to the light and shaded trail on the two original strike frames. SweepMask uses source pixel coordinates to exclude the helmet, hand and outline. The original actor masks still control collisions.
 
 | App name | Relative path |
 | --- | --- |

@@ -162,6 +162,12 @@ final class KnightScrollUITests: XCTestCase {
         attachScreenshot("Looks — chosen item", app: app)
         app.buttons["seal-done"].tap()
         XCTAssertFalse(reveal().contains(choices[1]), "An owned cosmetic must leave the draw pool.")
+
+        // Exercise the same fixed gameplay and Armory samples on all three CI devices.
+        app.terminate()
+        let alignment = launch(["-ui-test-alignment"], simple: true)
+        XCTAssertTrue(alignment.staticTexts["alignment-ready"].waitForExistence(timeout: 10))
+        attachScreenshot("Swing alignment — gameplay and Armory", app: alignment)
     }
 
     private func waitForMeters(_ march: XCUIElement, in range: ClosedRange<Int>) {

@@ -2,8 +2,8 @@ import KnightScrollCore
 import SwiftUI
 import UIKit
 
-/// Both the SpriteKit player and the Armory preview use these same frames.
-/// The blade sequence uses individual images. Mantles and steps are horizontal strips.
+/// Standalone arc images are item icons. Active swings use the knight's own frames.
+/// Mantles and steps are horizontal strips shared by both renderers.
 enum WardrobeArt {
     static func frameCount(_ item: Cosmetic) -> Int {
         switch item.slot {
@@ -19,13 +19,6 @@ enum WardrobeArt {
         case .mantle: return "spark"
         case .steps: return "glint"
         }
-    }
-
-    static func frameRect(_ item: Cosmetic, frame: Int) -> CGRect {
-        if item.slot == .blade { return CGRect(x: 0, y: 0, width: 1, height: 1) }
-        let count = frameCount(item)
-        return CGRect(x: CGFloat(max(0, frame) % count) / CGFloat(count), y: 0,
-                      width: 1 / CGFloat(count), height: 1)
     }
 
     static func tint(_ item: Cosmetic) -> UIColor? {
@@ -55,6 +48,41 @@ enum WardrobeArt {
 enum TownPixels {
     // Keep UI asset decoding off the animation's hot path after the first presentation.
     private static let cache = NSCache<NSString, UIImage>()
+
+    static func sweepKey(_ blade: Cosmetic, frame: Int, echo: Bool) -> String {
+        "sweep-\(blade.rawValue)-\(frame)-\(echo)"
+    }
+
+    /// Decode once at original resolution. Both renderers consume the same full
+    /// actor image, so scaling and mirroring cannot separate the two silhouettes.
+    static func sweep(_ blade: Cosmetic, frame: Int, echo: Bool = false) -> UIImage? {
+        let key = sweepKey(blade, frame: frame, echo: echo) as NSString
+        if let cached = cache.object(forKey: key) { return cached }
+        let width = SweepTint.width
+        let height = SweepTint.height
+        guard !SweepMask.spans(for: frame).isEmpty,
+              let source = image("knight_attack_\(frame)", crop: nil)?.cgImage,
+              source.width == width, source.height == height,
+              let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let format = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let decoded = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: width, height: height,
+                                          bitsPerComponent: 8, bytesPerRow: width * 4,
+                                          space: space, bitmapInfo: format) else { return false }
+            context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard decoded, SweepTint.apply(to: &pixels, blade: blade, frame: frame, echo: echo),
+              let provider = CGDataProvider(data: Data(pixels) as CFData),
+              let cg = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                               bytesPerRow: width * 4, space: space, bitmapInfo: CGBitmapInfo(rawValue: format),
+                               provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+        else { return nil }
+        let colored = UIImage(cgImage: cg)
+        cache.setObject(colored, forKey: key)
+        return colored
+    }
 
     static func image(_ name: String, crop: CGRect?) -> UIImage? {
         let key = (name + (crop.map { NSCoder.string(for: $0) } ?? "")) as NSString
@@ -200,67 +228,84 @@ struct KnightPreview: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 12, paused: reduceMotion)) { time in
-            let tick = reduceMotion ? 18 : Int(time.date.timeIntervalSinceReferenceDate * 12) % 64
-            pose(tick % 32)
-                .frame(width: 148, height: 104)
-                .scaleEffect(x: tick < 32 ? 1 : -1, y: 1)
-                .clipped()
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion)) { time in
+            let tick = Int(time.date.timeIntervalSinceReferenceDate / GameSession.tickDuration)
+            KnightPortrait(appearance: .preview(tick: tick, outfit: outfit, rank: rank, reduced: reduceMotion))
         }
         .frame(width: 148, height: 104)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Knight preview")
         .accessibilityValue(CosmeticSlot.allCases.compactMap { outfit[$0]?.title }.joined(separator: ", "))
     }
+}
 
-    private func frameName(_ tick: Int) -> String {
-        switch tick {
-        case 4...6: return "knight_run_\((tick - 4) * 3)"
-        case 7...10: return "knight_jump_\(min(2, tick - 7))"
-        case 15...22: return "knight_attack_\((tick - 15) / 2)"
-        default: return "knight_idle_\(tick % 10)"
-        }
+struct KnightPortrait: View {
+    let appearance: KnightAppearance
+    static let pointsPerPixel = 1.375
+    static let baseline = 90.25
+    static func footX(_ facing: Int) -> Double { facing == 1 ? 55 : 93 }
+
+    private var scale: Double { Self.pointsPerPixel / appearance.actor.scale }
+    private var originX: Double { Self.footX(appearance.actor.facing) }
+
+    @ViewBuilder
+    private func actorImage(_ image: UIImage, x: Double, y: Double, facing: Int) -> some View {
+        Image(uiImage: image).resizable().interpolation(.none)
+            .frame(width: 144 * Self.pointsPerPixel, height: 96 * Self.pointsPerPixel)
+            .scaleEffect(x: CGFloat(facing), y: 1)
+            .position(x: originX + x * scale, y: Self.baseline - y * scale - 38 * Self.pointsPerPixel)
     }
 
     @ViewBuilder
-    private func effect(_ item: Cosmetic, _ frame: Int, size: CGFloat) -> some View {
-        if let name = WardrobeArt.texture(item, frame: frame) {
-            let crop: CGRect? = item.slot == .blade ? nil :
-                CGRect(x: CGFloat(frame % WardrobeArt.frameCount(item)) * 32, y: 0, width: 32, height: 32)
-            TownSprite(name: name, crop: crop, tint: WardrobeArt.tint(item))
-                .frame(width: size, height: size)
+    private func layer(_ effect: KnightAppearance.Effect) -> some View {
+        if effect.layer == .echo {
+            if let image = TownPixels.sweep(effect.item, frame: effect.frame, echo: true) {
+                actorImage(image, x: effect.x, y: effect.y, facing: effect.facing)
+            }
+        } else if let name = WardrobeArt.texture(effect.item, frame: effect.frame) {
+            let crop = CGRect(x: effect.frame * 32, y: 0, width: 32, height: 32)
+            TownSprite(name: name, crop: crop, tint: WardrobeArt.tint(effect.item))
+                .frame(width: effect.height * scale, height: effect.height * scale)
+                .scaleEffect(x: CGFloat(effect.facing), y: 1)
+                .position(x: originX + effect.x * scale, y: Self.baseline - effect.y * scale)
         }
     }
 
-    private func pose(_ tick: Int) -> some View {
-        let rise: CGFloat = [7, 10].contains(tick) ? -8 : ([8, 9].contains(tick) ? -18 : 0)
-        return ZStack {
-            if let mantle = outfit.mantle {
-                effect(mantle, reduceMotion ? 3 : tick, size: 68).offset(x: -25, y: rise + 8)
+    var body: some View {
+        let actor = appearance.actor
+        let name = "knight_\(actor.pose.rawValue)_\(actor.index)"
+        let colored = appearance.blade.flatMap { TownPixels.sweep($0, frame: actor.index) }
+        ZStack {
+            if let image = colored ?? TownPixels.image(name, crop: nil) {
+                actorImage(image, x: actor.x, y: actor.y, facing: actor.facing)
             }
-            // 144 x 96 source with the knight's pivot at (72, 86), leaving room for the blade.
-            TownSprite(name: frameName(tick))
-                .frame(width: 198, height: 132).offset(x: -19, y: rise - 14)
-            if let steps = outfit.steps, reduceMotion || (11...19).contains(tick) {
-                effect(steps, reduceMotion ? 3 : tick - 11, size: 57).offset(x: -20, y: 34)
-            }
-            if let blade = outfit.blade {
-                if (16...21).contains(tick) {
-                    effect(blade, tick - 16, size: 86).offset(x: 38, y: 0)
-                }
-                if outfit.matchedTheme != nil, let steps = outfit.steps, (16...24).contains(tick) {
-                    effect(steps, reduceMotion ? 3 : tick - 16, size: 50).offset(x: 46, y: -22)
-                }
-                if blade == .moonsteel, rank >= 2, (17...22).contains(tick) {
-                    effect(.wisp, reduceMotion ? 3 : tick - 16, size: 36).offset(x: 55, y: 3)
-                }
-                if blade == .moonsteel, rank >= 3, !reduceMotion, (19...24).contains(tick) {
-                    effect(blade, tick - 19, size: 84).offset(x: 34, y: 3).opacity(0.48)
-                }
+            ForEach(appearance.effects, id: \.layer) { effect in
+                layer(effect).opacity(effect.opacity).zIndex(effect.layer.depth)
             }
         }
+        .frame(width: 148, height: 104).clipped()
     }
 }
+
+#if DEBUG
+extension KnightPortrait {
+    static func snapshot(frame: Int, facing: Int, theme: CosmeticTheme) -> KnightAppearance {
+        let tick = KnightAppearance.previewStrike + (frame == 2 ? 5 : 0)
+            + (facing < 0 ? KnightAppearance.previewHalfCycle : 0)
+        return .preview(tick: tick, outfit: theme.outfit, rank: 1, reduced: false)
+    }
+}
+
+struct AlignmentPreview: View {
+    let frame: Int
+    let facing: Int
+    let theme: CosmeticTheme
+
+    var body: some View {
+        KnightPortrait(appearance: KnightPortrait.snapshot(frame: frame, facing: facing, theme: theme))
+    }
+}
+#endif
 
 /// The field guide uses the same animation cells as the live encounter.
 struct CreaturePortrait: View {

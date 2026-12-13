@@ -67,7 +67,13 @@ public struct Fighter: Equatable, Sendable {
     public fileprivate(set) var actionTicks = 0
     public internal(set) var cooldownTicks = 0
     public var cooldownMax: Int { id == -1 ? 25 : (isElite ? 30 : 40) }
+    static let knightScale = 2.3
+
+    /// 90 ms per original frame at 60 simulation ticks per second.
+    static func animationFrame(at ticks: Int) -> Int { ticks * 5 / 27 }
+
     public var visualScale: Double {
+        if id == -1 { return Self.knightScale }
         if action == .dead && role.isCreature { return 1.3 }
         switch role {
         case .hound: return 2.2
@@ -94,7 +100,7 @@ public struct Fighter: Equatable, Sendable {
 
     public var visualFrame: Int {
         if role.isCreature { return creatureFrame }
-        let frame = animationTicks * 5 / 27  // 90 ms per reference sprite at 60 Hz.
+        let frame = Self.animationFrame(at: animationTicks)
         switch visualPose {
         case .idle: return frame % (id == -1 ? 10 : 11)
         case .run: return frame % (id == -1 ? 10 : 13)
@@ -236,7 +242,7 @@ public struct Fighter: Equatable, Sendable {
             advanceCreature(attack)
             return
         }
-        let frame = animationTicks * 5 / 27
+        let frame = Self.animationFrame(at: animationTicks)
         switch visualPose {
         case .attack:
             let start = id == -1 ? 1 : 7

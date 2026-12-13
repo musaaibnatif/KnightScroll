@@ -207,6 +207,7 @@ final class GameScene: SKScene {
 
     func revive() -> Bool {
         guard session.revive() else { return false }
+        wardrobe.reset()
         defeatTicks = 0
         hitStopTicks = 0
         effects.removeAllChildren()
@@ -277,7 +278,9 @@ final class GameScene: SKScene {
                 idleTicks += 1
             }
             let oldAction = session.player.action
+            let wasGrounded = session.player.grounded
             session.step(GameInput(move: Double(movement), jump: jumpPressed, attack: strikeHeld || strikeBuffer > 0))
+            wardrobe.record(session, wasGrounded: wasGrounded)
             let beganSwing = session.player.action == .windup && oldAction != .windup
             strikeBuffer = beganSwing ? 0 : max(0, strikeBuffer - 1)
             feedback.play(session.events, swung: beganSwing)
@@ -331,6 +334,7 @@ final class GameScene: SKScene {
             ground.addChild(node)
         }
 
+        let appearance = wardrobe.sample(session, outfit: showEffects ? outfit : Outfit(), rank: rank)
         let fighters = [session.player] + session.enemies
         let ids = Set(fighters.map(\.id))
         for id in Array(fighterNodes.keys) where !ids.contains(id) {
@@ -351,12 +355,12 @@ final class GameScene: SKScene {
             let deathFrame: Int? = fighter.id == session.player.id && session.endReason != nil ? defeatTicks / 4 : nil
             node.draw(fighter, deathFrame: deathFrame, tick: session.tick, art: art,
                       simple: simple, warn: nearestThreat == fighter.id,
-                      demo: demo, demoTick: max(0, idleTicks - 180))
+                      demo: demo, demoTick: max(0, idleTicks - 180),
+                      blade: demo == .hit && showEffects ? outfit.blade : appearance.blade)
             let distant = session.road.onFerry && fighter.id != session.player.id && !session.road.isDeckEnemy(fighter.id)
             node.root.alpha = distant ? 0.18 : 1
             if fighter.id == session.player.id {
-                wardrobe.draw(parent: node.root, fighter: fighter, tick: session.tick,
-                              outfit: showEffects ? outfit : Outfit(), rank: rank, art: art)
+                wardrobe.draw(parent: node.root, appearance: appearance, art: art)
             }
         }
         drawItems()
@@ -410,7 +414,6 @@ final class GameScene: SKScene {
                      size: playerHit || critical ? 28 : 20)
         case .killed(_, let x, let y, let valor):
             if session.plan?.practice != true { showText("+\(valor) VALOR", x: x, y: y + 110, color: 0xdcae58) }
-            wardrobe.finished(at: session.tick)
         case .pickup(let kind, let x):
             if simple {
                 showReward("pickup_\(kind.rawValue)")
@@ -432,7 +435,6 @@ final class GameScene: SKScene {
         case .announcement(let message): announce(message)
         case .battle(let cue, let id):
             if cue == .airJump && id == session.player.id { return }
-            if cue == .guardBreak { wardrobe.contact(at: session.tick) }
             let message: String = switch cue {
             case .guardBreak: "GUARD BREAK"
             case .counter: "COUNTER"
@@ -595,7 +597,17 @@ final class GameArt {
         return texture
     }
 
-    func draw(_ sprite: SKSpriteNode, at placement: ActorPlacement, deathFrame: Int?) {
+    func sweep(_ blade: Cosmetic, frame: Int, echo: Bool = false) -> SKTexture? {
+        let key = TownPixels.sweepKey(blade, frame: frame, echo: echo)
+        if let existing = textures[key] { return existing }
+        guard let image = TownPixels.sweep(blade, frame: frame, echo: echo) else { return nil }
+        let texture = SKTexture(image: image)
+        texture.filteringMode = .nearest
+        textures[key] = texture
+        return texture
+    }
+
+    func draw(_ sprite: SKSpriteNode, at placement: ActorPlacement, deathFrame: Int?, blade: Cosmetic? = nil) {
         let frame = frames.frame(actor: placement.actor, pose: deathFrame == nil ? placement.pose : .death,
                                  index: deathFrame ?? placement.index)
         let name = String(frame.texture.dropLast(".png".count))
@@ -604,6 +616,9 @@ final class GameArt {
         let height = Double(strip?.height ?? frames.height)
         if let strip {
             sprite.texture = cell(name, index: strip.index, count: strip.count)
+        } else if placement.actor == .knight, placement.pose == .attack, deathFrame == nil,
+                  let blade, let colored = sweep(blade, frame: placement.index) {
+            sprite.texture = colored
         } else {
             sprite.texture = texture(named: name)
         }
@@ -710,7 +725,7 @@ private final class FighterNode {
     }
 
     func draw(_ fighter: Fighter, deathFrame: Int?, tick: Int, art: GameArt,
-              simple: Bool, warn: Bool, demo: RunnerLesson?, demoTick: Int) {
+              simple: Bool, warn: Bool, demo: RunnerLesson?, demoTick: Int, blade: Cosmetic?) {
         var placement = fighter.placement
         if knight, let demo {
             // Only pose the sprite. A hint never moves the player, hits a foe, or consumes a tap.
@@ -724,7 +739,7 @@ private final class FighterNode {
         }
         root.position = CGPoint(x: placement.x, y: placement.y)
         root.zPosition = knight ? 3 : 2
-        art.draw(sprite, at: placement, deathFrame: deathFrame)
+        art.draw(sprite, at: placement, deathFrame: deathFrame, blade: blade)
         if let ember = fighter.ember {
             let node: SKSpriteNode
             if let fireball {

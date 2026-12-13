@@ -2,101 +2,83 @@ import KnightScrollCore
 import SpriteKit
 import UIKit
 
-/// Presentation only. None of these sprites participates in collision detection.
+/// Only event history depends on the simulation. Drawing is a read-only sample
+/// even when hit stop repeats a tick or a display frame spans several steps.
 @MainActor
 final class KnightEffects {
-    private let mantle = SKSpriteNode()
-    private let steps = SKSpriteNode()
-    private let swing = SKSpriteNode()
-    private let echo = SKSpriteNode()
-    private let spark = SKSpriteNode()
-    private let burst = SKSpriteNode()
-    private var textures: [String: SKTexture] = [:]
-    private var wasGrounded = true
-    private var landingTick = -100
-    private var startTick = -100
-    private var impactTick = -100
-    private var finishTick = -100
-    private var wasSwinging = false
+    private var events = KnightEffectEvents()
+    private let nodes = KnightAppearance.Layer.allCases.map { _ in SKSpriteNode() }
 
     func reset() {
-        for sprite in [mantle, steps, swing, echo, spark, burst] {
-            sprite.removeFromParent()
-            sprite.isHidden = true
+        events = KnightEffectEvents()
+        for node in nodes {
+            node.removeFromParent()
+            node.isHidden = true
         }
-        wasGrounded = true
-        wasSwinging = false
-        startTick = -100
-        landingTick = -100
-        impactTick = -100
-        finishTick = -100
     }
 
-    func contact(at tick: Int) { impactTick = tick }
-    func finished(at tick: Int) { finishTick = tick }
-
-    private func frame(_ item: Cosmetic, _ index: Int, _ art: GameArt) -> SKTexture? {
-        let number = max(0, index) % WardrobeArt.frameCount(item)
-        guard let name = WardrobeArt.texture(item, frame: number),
-              let base = art.texture(named: name) else { return nil }
-        if item.slot == .blade { return base }
-        let key = name + String(number)
-        if let existing = textures[key] { return existing }
-        let texture = SKTexture(rect: WardrobeArt.frameRect(item, frame: number), in: base)
-        texture.filteringMode = .nearest
-        textures[key] = texture
-        return texture
+    func record(_ session: GameSession, wasGrounded: Bool) {
+        events.record(session, wasGrounded: wasGrounded)
     }
 
-    func draw(parent: SKNode, fighter: Fighter, tick: Int, outfit: Outfit, rank: Int, art: GameArt) {
-        let facing = CGFloat(fighter.facing)
-        let reduced = UIAccessibility.isReduceMotionEnabled
-        if !wasGrounded && fighter.grounded { landingTick = tick }
-        wasGrounded = fighter.grounded
-        let swinging = fighter.action == .strike
-        if swinging && !wasSwinging { startTick = tick }
-        wasSwinging = swinging
-        for node in [mantle, steps, swing, echo, spark, burst] { node.isHidden = true }
-        guard fighter.health > 0 else { return }
-        func display(_ node: SKSpriteNode, _ item: Cosmetic, _ index: Int, at x: CGFloat, _ y: CGFloat,
-                     size: CGFloat, depth: CGFloat, alpha: CGFloat = 1) {
-            guard let texture = frame(item, index, art) else { return }
+    func sample(_ session: GameSession, outfit: Outfit, rank: Int) -> KnightAppearance {
+        KnightAppearance.player(session.player, tick: session.tick, outfit: outfit, rank: rank,
+                                events: events, reduced: UIAccessibility.isReduceMotionEnabled)
+    }
+
+    func draw(parent: SKNode, appearance: KnightAppearance, art: GameArt) {
+        for node in nodes { node.isHidden = true }
+        for effect in appearance.effects {
+            let node = nodes[effect.layer.rawValue]
+            let texture: SKTexture?
+            if effect.layer == .echo {
+                texture = art.sweep(effect.item, frame: effect.frame, echo: true)
+            } else if let name = WardrobeArt.texture(effect.item, frame: effect.frame) {
+                texture = art.cell(name, index: effect.frame, count: WardrobeArt.frameCount(effect.item))
+            } else {
+                texture = nil
+            }
+            guard let texture else { continue }
             if node.parent !== parent {
                 node.removeFromParent()
                 parent.addChild(node)
             }
             node.texture = texture
-            node.position = CGPoint(x: facing * x, y: y)
-            let aspect = texture.size().width / max(1, texture.size().height)
-            node.size = CGSize(width: size * aspect, height: size)
-            node.xScale = facing
-            node.zPosition = depth
-            node.alpha = alpha
-            let tint = WardrobeArt.tint(item)
+            // Convert world marks back into the moving knight's local space.
+            node.position = CGPoint(x: effect.x - appearance.actor.x, y: effect.y - appearance.actor.y)
+            let isEcho = effect.layer == .echo
+            node.anchorPoint = isEcho ? CGPoint(x: 0.5, y: 10.0 / 96) : CGPoint(x: 0.5, y: 0.5)
+            node.size = CGSize(width: isEcho ? effect.height * 1.5 : effect.height, height: effect.height)
+            node.xScale = CGFloat(effect.facing)
+            node.zPosition = effect.layer.depth
+            node.alpha = effect.opacity
+            let tint = isEcho ? nil : WardrobeArt.tint(effect.item)
             node.color = tint ?? .white
             node.colorBlendFactor = tint == nil ? 0 : 1
             node.isHidden = false
         }
-        if let item = outfit.mantle {
-            display(mantle, item, reduced ? 3 : tick / 5, at: -14, 54, size: 93, depth: -0.5, alpha: 0.84)
-        }
-        if let item = outfit.steps, tick - landingTick < (reduced ? 7 : 18) {
-            display(steps, item, reduced ? 3 : (tick - landingTick) / 2, at: -5, 12, size: 88, depth: 0.1)
-        }
-        guard let blade = outfit.blade else { return }
-        if swinging {
-            display(swing, blade, reduced ? 3 : min(5, (tick - startTick) / 2),
-                    at: 75, 54, size: 122, depth: 0.2, alpha: 0.88)
-        }
-        if outfit.matchedTheme != nil, let item = outfit.steps, tick - startTick < WardrobeArt.frameCount(item) {
-            display(burst, item, reduced ? 3 : tick - startTick, at: 90, 88, size: 78, depth: 0.3)
-        }
-        if blade == .moonsteel && rank >= 2 && tick - impactTick < (reduced ? 7 : 14) {
-            display(spark, .wisp, reduced ? 3 : (tick - impactTick) / 2, at: 90, 54, size: 72, depth: 0.3)
-        }
-        if blade == .moonsteel && rank >= 3 && !reduced && (6..<18).contains(tick - finishTick) {
-            display(echo, blade, (tick - finishTick - 6) / 2, at: 66, 49, size: 116,
-                    depth: 0.1, alpha: CGFloat(18 - tick + finishTick) / 19)
-        }
     }
 }
+
+#if DEBUG
+@MainActor private let snapshotArt = GameArt()
+
+/// Exercise the real texture, pivot and layer code in a fixed 148 × 104 viewport.
+@MainActor
+func alignmentScene(frame: Int, facing: Int, theme: CosmeticTheme) -> SKScene {
+    let scene = SKScene(size: CGSize(width: 148, height: 104))
+    scene.scaleMode = .resizeFill
+    scene.backgroundColor = UIColor(red: 0.05, green: 0.08, blue: 0.13, alpha: 1)
+    let art = snapshotArt
+    let appearance = KnightPortrait.snapshot(frame: frame, facing: facing, theme: theme)
+    let root = SKNode()
+    root.position = CGPoint(x: KnightPortrait.footX(facing), y: 104 - KnightPortrait.baseline)
+    root.setScale(KnightPortrait.pointsPerPixel / appearance.actor.scale)
+    scene.addChild(root)
+    let knight = SKSpriteNode()
+    root.addChild(knight)
+    art.draw(knight, at: appearance.actor, deathFrame: nil, blade: appearance.blade)
+    KnightEffects().draw(parent: root, appearance: appearance, art: art)
+    return scene
+}
+#endif
