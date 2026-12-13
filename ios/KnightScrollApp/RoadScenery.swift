@@ -121,7 +121,7 @@ final class RoadScenery {
                 sprite(.asset("cart"), group, fireX + 230, 0, 108, 108, z: -3)
             }
         }
-        if index == 0 && plan.learnControls {
+        if section.index == 0 && plan.learnControls {
             sprite(.asset("cart"), group, GameSession.lessonCartX, 0, 90, 90, z: -3)
         }
         if state.stranded {

@@ -15,6 +15,7 @@ struct SimpleTown: View {
     @State private var page: Page = .town
     @State private var site: Project?
     @State private var selected: Cosmetic?
+    @State private var browsing: CosmeticTheme?
     @State private var opening: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -61,7 +62,10 @@ struct SimpleTown: View {
     private func back() {
         switch page {
         case .town: dismiss()
-        case .offers, .reward: page = .looks
+        case .offers, .reward:
+            selected = nil
+            opening = nil
+            page = .looks
         default: page = .town
         }
     }
@@ -110,7 +114,7 @@ struct SimpleTown: View {
                     supply(realm.supplies).accessibilityIdentifier("kingdom-wallet")
                 } else if case .looks = page, realm.seals > 0 {
                     Label("\(realm.seals)", systemImage: "seal.fill")
-                        .accessibilityLabel("\(realm.seals) seals")
+                        .accessibilityLabel(realm.seals == 1 ? "1 seal" : "\(realm.seals) seals")
                         .accessibilityIdentifier("seal-balance")
                 }
             }
@@ -160,6 +164,7 @@ struct SimpleTown: View {
             HStack(spacing: 10) {
                 Button {
                     selected = nil
+                    browsing = nil
                     page = .looks
                 } label: {
                     VStack(spacing: 3) {
@@ -275,47 +280,103 @@ struct SimpleTown: View {
 
     // MARK: Looks
 
+    // Show one set at a time. The six swatches use the actual blade arcs.
+    private var theme: CosmeticTheme {
+        browsing ?? realm.equipped.blade?.theme ?? .frost
+    }
+
+    private var preview: Outfit {
+        if let selected { return realm.equipped.previewing(selected) }
+        return browsing?.outfit ?? realm.equipped
+    }
+
     private var closet: some View {
-        HStack(spacing: 16) {
-            VStack(spacing: 6) {
-                let outfit = selected.map { realm.equipped.previewing($0) } ?? realm.equipped
-                KnightPreview(outfit: outfit, rank: realm.moonsteelRank)
-                if let item = selected {
-                    Text(item.title).foregroundStyle(MarchStyle.bright)
-                    if realm.owned.contains(item) {
-                        let equipped = realm.equipped[item.slot] == item
-                        Button(equipped ? "Remove" : "Wear") {
-                            if equipped { game.unequip(item.slot) } else { game.equip(item) }
-                            selected = nil
-                        }
-                        .buttonStyle(MenuAction(prominent: !equipped))
-                        .accessibilityIdentifier("equip-cosmetic")
-                    } else if realm.seals > 0 && item != .moonsteel {
-                        claimButton(item)
-                    } else {
-                        fireProgress
+        HStack(spacing: 14) {
+            VStack(spacing: 4) {
+                KnightPreview(outfit: preview, rank: realm.moonsteelRank)
+                wardrobeAction
+            }
+            .frame(width: 164)
+            VStack(spacing: 12) {
+                HStack(spacing: 6) {
+                    ForEach(CosmeticTheme.allCases, id: \.self) { style in
+                        themeKey(style)
                     }
-                } else if let set = outfit.matchedTheme {
-                    Label(set.title + " set", systemImage: "sparkles")
-                        .foregroundStyle(MarchStyle.bright)
-                } else if realm.seals == 0 && !realm.remaining.isEmpty {
-                    fireProgress
+                }
+                let count = theme.pieces.filter { realm.owned.contains($0) }.count
+                HStack {
+                    Text(theme.title).foregroundStyle(MarchStyle.bright)
+                    Text("\(count)/3")
+                    if count == 3 { Image(systemName: "sparkles") }
+                }
+                .font(MarchStyle.font(16))
+                HStack(spacing: 9) {
+                    ForEach(theme.pieces, id: \.self) { piece($0) }
                 }
             }
-            .frame(width: 158)
-            HStack(spacing: 6) {
-                ForEach(CosmeticTheme.allCases, id: \.self) { theme in
-                    VStack(spacing: 6) {
-                        Text(theme.title)
-                            .font(MarchStyle.font(12))
-                            .foregroundStyle(MarchStyle.gilt)
-                        ForEach(theme.pieces, id: \.self) { piece($0) }
-                    }
-                    .frame(maxWidth: 74)
-                }
-            }
+            .frame(maxWidth: 395)
         }
         .lineLimit(1).minimumScaleFactor(0.62)
+    }
+
+    private func themeKey(_ style: CosmeticTheme) -> some View {
+        Button {
+            browsing = style
+            selected = nil
+        } label: {
+            if let blade = style.outfit.blade {
+                EffectIcon(item: blade)
+                    .frame(maxWidth: .infinity)
+                    .overlay(alignment: .topTrailing) {
+                        if realm.completed(style) {
+                            Image(systemName: "checkmark").font(.caption.bold())
+                        }
+                    }
+            }
+        }
+        .buttonStyle(TownCard(selected: theme == style))
+        .accessibilityLabel(style.title + " set")
+        .accessibilityValue(realm.completed(style) ? "Complete" : "Preview")
+        .accessibilityAddTraits(theme == style ? .isSelected : [])
+        .accessibilityIdentifier("set-" + style.rawValue)
+    }
+
+    @ViewBuilder private var wardrobeAction: some View {
+        if let item = selected {
+            Text(item.title).foregroundStyle(MarchStyle.bright)
+            if realm.owned.contains(item) {
+                let equipped = realm.equipped[item.slot] == item
+                Button(equipped ? "Remove" : "Wear") {
+                    if equipped { game.unequip(item.slot) } else { game.equip(item) }
+                    selected = nil
+                    browsing = nil
+                }
+                .buttonStyle(MenuAction(prominent: !equipped))
+                .accessibilityIdentifier("equip-cosmetic")
+            } else if item == .moonsteel {
+                HStack {
+                    TownSprite(name: "torch").frame(width: 14, height: 42)
+                    Text("120m")
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Light your first fire at 120 meters")
+            } else if realm.seals > 0 {
+                claimButton(item)
+            } else {
+                fireProgress
+            }
+        } else if realm.completed(theme) {
+            if realm.equipped.matchedTheme == theme {
+                Label("Wearing", systemImage: "sparkles").foregroundStyle(MarchStyle.goodHealth)
+                    .accessibilityIdentifier("set-worn")
+            } else {
+                Button("Wear set") { game.wearSet(theme) }
+                    .buttonStyle(MenuAction(prominent: true))
+                    .accessibilityIdentifier("wear-set")
+            }
+        } else if realm.seals == 0 {
+            fireProgress
+        }
     }
 
     private var fireProgress: some View {
@@ -339,8 +400,11 @@ struct SimpleTown: View {
             selected = item
             opening = realm.openings
         } label: {
-            EffectIcon(item: item)
-                .frame(maxWidth: .infinity, minHeight: 44)
+            VStack(spacing: 2) {
+                EffectIcon(item: item)
+                Text(item.slot.title).font(MarchStyle.font(12))
+            }
+                .frame(maxWidth: .infinity, minHeight: 54)
                 .overlay(alignment: .topTrailing) {
                     if equipped || !owned {
                         Image(systemName: equipped ? "checkmark" : "lock.fill")
@@ -383,9 +447,9 @@ struct SimpleTown: View {
 
     private func claimButton(_ item: Cosmetic) -> some View {
         Button {
-            guard opening == realm.openings, let reward = game.openSeal(choice: item) else { return }
+            guard opening == realm.openings, let reward = game.openSeal(choice: item, wear: true) else { return }
             opening = nil
-            game.equip(reward)
+            browsing = reward.theme
             selected = reward
             page = .reward(reward)
         } label: {
@@ -408,13 +472,20 @@ struct SimpleTown: View {
             Text(item.title)
                 .font(MarchStyle.font(21)).foregroundStyle(MarchStyle.bright)
                 .accessibilityIdentifier("seal-reward")
-            if let set = realm.equipped.matchedTheme {
-                Label(set.title + " set", systemImage: "sparkles")
-                    .foregroundStyle(MarchStyle.goodHealth)
+            HStack(spacing: 12) {
+                if realm.completed(item.theme) {
+                    if realm.equipped.matchedTheme == item.theme {
+                        Label(item.theme.title, systemImage: "sparkles")
+                            .foregroundStyle(MarchStyle.goodHealth)
+                    } else {
+                        Button("Wear set") { game.wearSet(item.theme) }
+                            .buttonStyle(MenuAction()).accessibilityIdentifier("wear-set")
+                    }
+                }
+                Button("Done") { page = .town }
+                    .buttonStyle(MenuAction(prominent: true))
+                    .accessibilityIdentifier("seal-done")
             }
-            Button("Done") { page = .town }
-                .buttonStyle(MenuAction(prominent: true))
-                .accessibilityIdentifier("seal-done")
         }
     }
 }

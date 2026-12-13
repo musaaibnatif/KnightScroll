@@ -116,6 +116,29 @@ final class KnightScrollUITests: XCTestCase {
         attachScreenshot("Crossing — aboard the ferry", app: app)
     }
 
+    func testDirectCollectionAndCompleteSet() {
+        let app = launch(["-ui-test-town"], simple: true)
+        app.buttons["kingdom"].tap()
+        for name in ["jade", "ivy", "leaf"] {
+            app.buttons["town-looks"].tap()
+            app.buttons["set-grove"].tap()
+            app.buttons["preview-" + name].tap()
+            app.buttons["claim-seal"].tap()
+            let item = app.staticTexts["seal-reward"]
+            XCTAssertTrue(item.waitForExistence(timeout: 3))
+            XCTAssertEqual(item.label.lowercased(), name)
+            app.buttons["seal-done"].tap()
+        }
+        app.buttons["town-looks"].tap()
+        XCTAssertEqual(app.descendants(matching: .any)["seal-balance"].firstMatch.label, "1 seal")
+        app.buttons["preview-jade"].tap()
+        app.buttons["equip-cosmetic"].tap()
+        app.buttons["set-grove"].tap()
+        app.buttons["wear-set"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["set-worn"].firstMatch.exists)
+        attachScreenshot("Looks — matching Grove set", app: app)
+    }
+
     func testSimpleSealChoices() {
         let app = launch(["-ui-test-town"], simple: true)
         app.buttons["kingdom"].tap()

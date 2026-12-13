@@ -204,7 +204,7 @@ struct SimpleSettings: View {
         VStack(spacing: 7) {
             VStack(spacing: 2) {
                 if game.canSwitchControls {
-                    Toggle("Auto-run", isOn: Binding(get: { game.simpleControls }, set: game.setSimpleControls))
+                    Toggle("Auto-run", isOn: Binding(get: { game.simpleControls }, set: { game.setSimpleControls($0) }))
                         .frame(minHeight: 44).accessibilityIdentifier("simple-controls")
                 }
                 Toggle("Sounds", isOn: $game.soundEnabled)

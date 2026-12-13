@@ -60,6 +60,27 @@ final class CollectionTests: XCTestCase {
         XCTAssertEqual(town.equipped, Outfit(blade: .moonsteel))
     }
 
+    func testWearASetIsAtomicAndNeverCostsASeal() throws {
+        var town = kingdom(fires: 12)
+        let original = town.equipped
+        XCTAssertFalse(town.wearSet(.grove))
+        for piece in CosmeticTheme.grove.pieces {
+            XCTAssertFalse(town.completed(.grove))
+            XCTAssertFalse(town.wearSet(.grove))
+            XCTAssertEqual(town.equipped, original)
+            XCTAssertEqual(town.openSeal(choice: piece, directChoice: true), piece)
+        }
+        let lastOffer = town.sealPreview
+        XCTAssertTrue(town.completed(.grove))
+        XCTAssertTrue(town.wearSet(.grove))
+        XCTAssertFalse(town.wearSet(.grove))
+        XCTAssertFalse(town.wearSet(.sun))
+        XCTAssertEqual(town.equipped, CosmeticTheme.grove.outfit)
+        XCTAssertEqual(town.equipped.matchedTheme, .grove)
+        XCTAssertEqual(town.seals, 1)
+        XCTAssertEqual(town.sealPreview, lastOffer)
+    }
+
     func testEveryOfferIsDistinctAndUnownedThroughFinalSingleCard() throws {
         var town = kingdom(fires: Cosmetic.collection.count * 3)
         for remaining in (1...Cosmetic.collection.count).reversed() {

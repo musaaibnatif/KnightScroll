@@ -433,7 +433,7 @@ private struct PlaytestSettings: View {
                     Text("SETTINGS").font(MarchStyle.font(27, relativeTo: .title))
                         .accessibilityLabel("Settings").accessibilityAddTraits(.isHeader)
                     if game.canSwitchControls {
-                        Toggle("Auto-run", isOn: Binding(get: { game.simpleControls }, set: game.setSimpleControls))
+                        Toggle("Auto-run", isOn: Binding(get: { game.simpleControls }, set: { game.setSimpleControls($0) }))
                             .frame(minHeight: 44).padding(.horizontal, 8).accessibilityIdentifier("simple-controls")
                     }
                     Toggle("Knight effects", isOn: $game.showEffects)

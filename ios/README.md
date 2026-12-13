@@ -1,59 +1,74 @@
 # KnightScroll · Rebuilding Greywatch
 
-A native landscape swordfighter for iPhone and iPad. March as far as you can and rebuild a kingdom that changes the next expedition. The road continues beyond every restored district. The original knight, skeletons, collision masks, four controls, gilt HUD and Broken Console Bold are carried forward.
+Run through the moonlit kingdom, rescue its builders and change the road between attempts. The iPhone and iPad game uses SwiftUI, SpriteKit, the original pixel art, collision masks and Broken Console Bold.
 
 ## Run on a Mac
 
-1. Open `ios/KnightScroll.xcodeproj` in Xcode 16 or newer. Let Xcode resolve the Google packages on first launch.
-2. Select the shared **KnightScroll** scheme and an iPhone or iPad simulator running iOS 17 or later. Press **⌘R**.
-3. For your own iPhone, choose a development team under **Signing & Capabilities**, select your connected device, and press Run. Use a bundle ID registered to your team if needed.
+1. Open `ios/KnightScroll.xcodeproj` in Xcode 16 or newer. Let Xcode resolve the packages on first launch.
+2. Select **KnightScroll** and an iPhone or iPad simulator running iOS 17 or later. Press **⌘R**.
+3. For your own iPhone, select it as the destination and choose a team in **Signing & Capabilities**. Use a bundle ID registered to your team if needed.
 
-Personal bests, feats and kingdom progress stay on the device. Deleting the app or erasing a simulator can remove these saves. Debug uses Google’s test ads. Release ads require the publisher’s IDs, consent configuration, privacy policy and reporting channel. [AdMob and App Store setup](AD_SETUP.md)
+The game saves the kingdom, outfits, control preference and records locally. Deleting the app or erasing a simulator may remove these saves.
 
-## Meet the new enemies
+## First run
 
-Open **Kingdom → Bestiary** and choose a portrait to try a one-on-one drill. You can practice immediately on a fresh install. Drills leave the kingdom, personal records and rewards alone. The first normal march still begins with the skeleton duel. After that, the road can open with any of six encounters. The new enemies also appear further down the road.
+New players get **Auto-run**. Existing players can switch it on from the title’s **Settings** gear. Active playtest participants must leave their study to change modes. Settings during a pause let you adjust sound, haptics and effects without changing the current controls.
+
+- **Play** goes straight to the road. Tap **Hit** to swing and **Jump** to leap. The knight faces nearby threats. Hold Hit for repeated swings if you want.
+- The first skeleton and low cart are safe places to try the controls. Wait three seconds to see a demonstration. A demonstration spends nothing and never plays the encounter for you.
+- Rescue Mara and Ivo at **25 m**. Their two supplies are safe immediately. At the end of the run, choose **Town** or **Again**. You can also pause and go **Home**.
+- In Town, pick **Bridge** or **Ferry** and tap **Build**. Play from town or tap Again after returning. Each new march picks a different opening and uses the current buildings.
+
+At a fork near 33 m the game waits for a tap. Where there is only one path, the knight keeps running.
+
+| Path | What to do | Reward |
+| --- | --- | --- |
+| Street | Defeat the pair before leaving. | Double damage |
+| Bridge | Follow the assisted jumps. A missed landing returns you to the street. | Speed on a successful crossing |
+| Ferry | Clear the moving deck before it docks. | Shield and eligible cargo |
+
+Crossing effects last ten seconds of play. Supplies are capped at the cost of all five projects. The first crossing can pay the first fire’s supply early.
+
+## Enemies
+
+The windup bar warns of an attack. Strike during recovery to counter. Jump over a braced guard for an assisted falling strike. Elites can block the lane until defeated or passed with Speed. **Town → Practice** offers repeatable drills without changing records or giving rewards.
 
 | Enemy | Warning | Response |
 | --- | --- | --- |
-| Ash Hound | It crouches and locks its direction. | Jump as it springs. Turn and counter on landing. |
-| Pyre Skull | It hovers overhead before diving. | Run underneath it and turn to hit it while it is low. |
-| Ember Mage | A fireball forms over its hand. | Interrupt the cast, jump over the shot or face it and time a Strike. A reflected shot defeats the caster when it returns. |
+| Ash Hound | Crouches before a leap | Jump as it springs. Hit when it lands nearby. |
+| Pyre Skull | Hovers before diving | Run underneath, then hit while it lingers. |
+| Ember Mage | Forms a fireball | Jump or time a Hit to reflect it. |
 
-The gold bar above a foe fills before the attack. A missed attack can expose a **Counter** opening. Slide from Jump to Strike on the way down, or slide from Strike to Jump to leap while swinging. A short tap just before the cooldown ends is accepted for six simulation ticks. **Settings** has separate sound and haptic switches. Your iPhone’s silent mode also mutes game audio.
+## Watchfires and Looks
 
-## First two marches
+Each 480 m district has fires at 120, 300 and 480 m. In Auto-run, the first fire honors an available Forge reservation. Otherwise the fire heals up to 25 if hurt, adds an offered technique in a free slot, grants an earned captain shield or continues, in that order. Two skills fit at once. No skill is silently replaced. Falcon rebounds from a descending guard break, Iron Oath guards after a counter, and Reaper heals on a cleave.
 
-**Play** starts immediately. Use Left and Right to move, tap Jump, and tap or hold Strike. Let an enemy swing past you, then strike during its recovery to counter. Strike on the way down to break a braced guard. Elites block their lane. Speed lets you pass them.
+The first fire automatically equips **Moonsteel** for a blue swing. Break three guards from above with Moonsteel equipped for a spark, then defeat a captain for an echo. Every three fires across runs earn a **Forge Seal** while there are still pieces to collect.
 
-Walk past the cart at 25 m to rescue Mara and Ivo. Their two supplies are banked immediately, even if you fall. At the gate, choose **Kingdom → Town** and build a crossing. The other stays available. Select **March** from town or **March from gate** after a defeat to play with your new construction. **Retry** repeats the previous layout, even if you just built something. A rewarded revive continues the same attempt.
+1. Open **Town → Looks**. Tap a colored arc to try on a whole set. Tap a piece to see it with your current outfit.
+2. Choose **Surprise** to see up to three distinct, unowned suggestions selected uniformly from the remaining pieces. With N pieces left, each has probability min(3, N) / N of appearing. The selection stays until a claim, even across launches.
+3. Pick a suggestion or go back and choose any unowned piece directly. **Pick** spends one earned seal and wears the item. Previews and switching owned pieces are free.
+4. Match a blade, mantle and landing effect to add a burst when swinging. Tap **Wear set** to equip a completed set for free, or mix pieces freely. These effects are cosmetic.
 
-| At the post around 33 m | How to take the path | Exit reward |
-| --- | --- | --- |
-| Street | Walk right. Defeat both skeletons before the exit. | Damage doubles attack damage. |
-| Mara’s bridge | Jump right onto the lower span. Jump again to climb, then jump over the gap. | Speed increases movement by 60%. |
-| Ivo’s ferry | Jump left at the post. Face right to fight on the moving deck. Clear the rusher before docking. | Shield halves incoming damage. |
+There are six themes and 18 pieces including Moonsteel. The other 17 can all be earned by 51 cumulative fires. Old saves retain previous rewards and get credit for all fires already lit. Seals have no cash price, ads, timer, paid rerolls or duplicate drops. Reduce Motion shortens effects. **Settings → Knight effects** turns them off in play.
 
-A missed landing leads back to the street. Crossing buffs last ten seconds of play. Only the first exit pays. The first crossing banks one supply early against the first fire. Subsequent fires pay one each. Three one-time jobs pay another supply each after construction begins. Cleave the pair in one swing, cross without falling, or clear the first deck. Lifetime earnings stop at 14 supplies, exactly the cost of all five projects.
+## More to explore
 
-## Watchfires and equipment
+- The Market can send a parcel from a successful bridge or cleared ferry crossing. Deliver it to fire two for a ration in the next guarded chest.
+- The Forge offers practice and technique reservations. Completing a district’s three fires in one march restores it. The Outer Wall, Gatehouse and Crypt have different terrain and encounters. Town’s **…** opens the detailed ledger and routes.
+- The Keep unlocks High Road and River Guard. Escort the convoy and defeat the rooftop captain, or defend two ferries, then light all three fires for a banner. The Keep tracks six district and charter combinations.
+- For the original four controls, switch **Auto-run** off at the title. Use Left and Right to move, Jump to leap and Strike to swing. Jump right onto the bridge or left at the post to board a ferry. Fires pause for choices. **Retry** repeats the previous road. **March from gate** includes new buildings. In the classic Armory each draw grants a random remaining item, with a direct pick on openings three and six.
 
-Every 480 m district has fires at 120, 300 and 480 m from its start. Enemies and timers stop for a choice. Recover up to 25 Vitality when hurt, take a technique, or continue. Carry up to two techniques. Falcon rebounds from a falling guard break, Iron Oath guards after a counter, and Reaper heals on a cleave. The second choice previews the paired effect. Beating the optional captain adds a choice. A new march resets the techniques.
+## Verification and release
 
-The first fire equips Moonsteel. While wearing it, break three guards from above to earn a spark, then defeat a captain for an echo on finishing hits. **Kingdom → Armory** previews the knight, blade, mantle and landing effects. Every three fires across attempts earn one Forge Seal. Each opening grants a new cosmetic. The third and sixth openings let you choose. All eight are available by 24 fires. The Armory shows the remaining pool and odds. No purchases, ads or internet access are required for rewards. Reduce Motion shortens effects. **Settings → Knight effects** turns them off in play.
+Run these commands from the repository root.
 
-## After the crossings
+```sh
+swift test --package-path ios
+swift test --package-path ios -c release
+python3 ios/Tools/generate_actor_assets.py --check
+```
 
-- The Market sends a parcel from either restored crossing. Deliver it at the second fire for a ration in the next guarded chest.
-- The Forge offers practice and lets you reserve one technique at the first fire. A drill leaves records and the kingdom unchanged.
-- Complete three fires in a district in one march to restore it. The Outer Wall, Gatehouse and Crypt have different terrain and encounters. Return to restored areas for the courier, crowd and vault objectives. Choose a restored starting district in **Kingdom → Route**.
-- After the Keep opens, choose High Road or River Guard. Clear the high sentry and rooftop captain, or defend both ferries, then light all three fires to earn a banner. The Keep tracks six district and charter combinations. You can always select Free March.
+The asset check uses Pillow. Xcode’s **Product → Test** runs iOS interaction tests. GitHub Actions checks the controls, town, crossings and rewards on more than one screen size, builds an unsigned Release device target and packages the simulator app. Before release, test with real players on devices, including with sound off, Reduce Motion and VoiceOver. A simulator build cannot be installed on a physical iPhone.
 
-## Verification and implementation
-
-Run `swift test --package-path ios` and `swift test --package-path ios -c release` from the repository root. With Pillow installed, `python3 ios/Tools/generate_actor_assets.py --check` verifies the original actor textures and collision masks. In Xcode use **Product → Test** for the iOS interaction tests. GitHub Actions builds an unsigned Release device target and packages the simulator app after checks pass.
-
-- `Sources/KnightScrollCore` contains the deterministic 60 Hz simulation, route snapshots, streaming rooms, combat and kingdom save. The layout, combat, watchfire offers and cosmetic draws have independent randomness.
-- `KnightScrollApp` uses SpriteKit, UIKit for simultaneous input and SwiftUI for menus and the HUD. Backgrounding pauses play. Reviving uses supported footing. A watchfire remains paused until a choice is made.
-- `GameAssets` contains all 109 original actor frames plus the three new enemies, effects and seven sound effects. The cosmetic overlays are visual only. [Artwork, audio and licenses](GREYWATCH_ASSETS.md)
-- The original flat route remains available to participants in the two original studies. Leave those studies in **Settings** to return to Greywatch. The two new [opt-in local studies](PLAYTEST.md) use the expanded road.
+Normal launches exclude ad offers, ad SDK startup and new study enrollment, even in manual mode. The legacy SDK packages remain linked for QA. The debug-only `-ui-test-classic` launch argument enables the legacy test harness. Existing enrollees can leave through Settings. See the [test documentation](PLAYTEST.md) and [asset credits](GREYWATCH_ASSETS.md). Review third-party dependencies, privacy disclosures, parental controls and the age rating before offering this build in Apple’s Kids Category.

@@ -67,6 +67,10 @@ public enum CosmeticTheme: String, CaseIterable, Sendable {
 
     public var title: String { rawValue.capitalized }
     public var pieces: [Cosmetic] { Cosmetic.allCases.filter { $0.theme == self } }
+
+    public var outfit: Outfit {
+        pieces.reduce(Outfit()) { $0.previewing($1) }
+    }
 }
 
 public enum Cosmetic: String, CaseIterable, Codable, Sendable {
@@ -327,6 +331,18 @@ public struct Kingdom: Equatable, Codable, Sendable {
     public mutating func equip(_ cosmetic: Cosmetic) -> Bool {
         guard owned.contains(cosmetic), equipped[cosmetic.slot] != cosmetic else { return false }
         equipped[cosmetic.slot] = cosmetic
+        return true
+    }
+
+    public func completed(_ theme: CosmeticTheme) -> Bool {
+        owned.isSuperset(of: theme.pieces)
+    }
+
+    /// Never replace part of an outfit on a failed request.
+    @discardableResult
+    public mutating func wearSet(_ theme: CosmeticTheme) -> Bool {
+        guard completed(theme), equipped.matchedTheme != theme else { return false }
+        equipped = theme.outfit
         return true
     }
 

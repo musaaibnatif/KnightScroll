@@ -1,5 +1,7 @@
 # KnightScroll playtests
 
+> This document describes the legacy QA build. New enrollment is disabled in ordinary launches. Use the Debug launch argument `-ui-test-classic` for the research controls. Existing participants retain access to their report and withdrawal.
+
 ## Greywatch studies
 
 Normal play needs no enrollment. **Settings** offers two separate opt-in studies alongside the original ones. A participant can join only one at a time. No study requests ads. Leaving a study erases its data while preserving earned rewards. The local JSON export uses an anonymous random enrollment identifier. It includes counts and window flags, with no calendar timestamps or device identifiers.

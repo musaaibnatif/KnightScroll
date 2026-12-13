@@ -637,12 +637,22 @@ extension GameCoordinator {
         scene.dress(kingdom)
     }
 
-    func openSeal(choice: Cosmetic?) -> Cosmetic? {
+    func wearSet(_ theme: CosmeticTheme) {
+        var updated = kingdom
+        guard phase == .town, updated.wearSet(theme), updated.save(to: defaults) else { return }
+        kingdom = updated
+        scene.dress(kingdom)
+    }
+
+    func openSeal(choice: Cosmetic?, wear: Bool = false) -> Cosmetic? {
         var updated = kingdom
         guard phase == .town,
-              let item = updated.openSeal(choice: choice, directChoice: simpleControls || research.directPicks),
-              updated.save(to: defaults) else { return nil }
+              let item = updated.openSeal(choice: choice, directChoice: simpleControls || research.directPicks)
+        else { return nil }
+        if wear { updated.equip(item) }
+        guard updated.save(to: defaults) else { return nil }
         kingdom = updated
+        if wear { scene.dress(kingdom) }
         research.recordSeal()
         return item
     }
