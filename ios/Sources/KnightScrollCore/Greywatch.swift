@@ -373,7 +373,8 @@ extension Kingdom {
     }
 
     public static func load(from defaults: UserDefaults = .standard) -> Kingdom {
-        for key in [saveKey, recoveryKey] {
+        let keys = [saveKey, recoveryKey]
+        for key in keys {
             guard let data = defaults.data(forKey: key),
                   var snapshot = try? JSONDecoder().decode(Self.self, from: data),
                   snapshot.consistent else { continue }
@@ -384,8 +385,21 @@ extension Kingdom {
             if preview.count != count || Set(preview).count != count || !Set(preview).isSubset(of: snapshot.remaining) {
                 snapshot.dealSeal()
                 snapshot.save(to: defaults)
+            } else {
+                // save(to:) writes the primary first. Heal a stale or damaged
+                // counterpart before a later launch can undo a purchase.
+                let other = key == saveKey ? recoveryKey : saveKey
+                if defaults.data(forKey: other) != data { defaults.set(data, forKey: other) }
             }
             return snapshot
+        }
+        // Neither copy decoded. Keep one rescue slot per entry for later repair,
+        // even if the next march writes a fresh save. Never grow a history.
+        for key in keys {
+            let archive = key + ".damaged"
+            if let data = defaults.data(forKey: key), defaults.data(forKey: archive) != data {
+                defaults.set(data, forKey: archive)
+            }
         }
         return Kingdom()
     }

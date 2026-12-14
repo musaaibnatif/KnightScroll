@@ -148,7 +148,12 @@ private final class KeyFace: UIControl {
         backgroundColor = .clear
         contentMode = .redraw
         name.text = title.uppercased()
-        name.font = MarchStyle.uiFont(simple ? 15 : 12)
+        name.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(
+            for: MarchStyle.uiFont(simple ? 15 : 12), maximumPointSize: simple ? 19 : 14
+        )
+        name.adjustsFontForContentSizeCategory = true
+        name.adjustsFontSizeToFitWidth = true
+        name.minimumScaleFactor = 0.75
         if simple && key == .strike {
             symbol.image = UIImage(named: "Hud-damage")
             symbol.layer.magnificationFilter = .nearest
@@ -178,12 +183,13 @@ private final class KeyFace: UIControl {
         setNeedsDisplay()
     }
 
-    func light(_ on: Bool) {
-        engaged = on
+    func light(_ pressed: Bool, demo: Bool = false) {
+        // Demonstrations light the frame without announcing a false press.
+        accessibilityTraits = pressed ? [.button, .selected] : [.button]
+        engaged = pressed || demo
         let highlight = Self.color(key == .strike ? 0xffdc82 : 0xf0deb8)
-        symbol.tintColor = on ? Self.color(0xffdc82) : highlight
+        symbol.tintColor = engaged ? Self.color(0xffdc82) : highlight
         name.textColor = symbol.tintColor
-        accessibilityTraits = on ? [.button, .selected] : [.button]
         setNeedsDisplay()
     }
 
@@ -218,11 +224,11 @@ private final class KeyFace: UIControl {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let symbolHeight: CGFloat = simple ? 28 : 21
-        let labelHeight: CGFloat = simple ? 18 : 16
-        let top = (bounds.height - symbolHeight - labelHeight) / 2
+        let labelHeight = max(simple ? 18 : 16, ceil(name.font.lineHeight))
+        let symbolHeight = min(simple ? 28 : 21, max(12, bounds.height - labelHeight - 17))
+        let top = (bounds.height - symbolHeight - labelHeight - 1) / 2
         symbol.frame = CGRect(x: 0, y: top, width: bounds.width, height: symbolHeight)
-        name.frame = CGRect(x: 0, y: symbol.frame.maxY + 1, width: bounds.width, height: labelHeight)
+        name.frame = CGRect(x: 9, y: symbol.frame.maxY + 1, width: max(0, bounds.width - 18), height: labelHeight)
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -257,8 +263,20 @@ final class CombatPad: UIView {
     }
     private let simple: Bool
     private let keys: [Key]
+    private var promptedLesson: RunnerLesson?
     var demo: RunnerLesson? {
-        didSet { if oldValue != demo { refresh() } }
+        didSet {
+            guard oldValue != demo else { return }
+            refresh()
+            // A visual hint can pulse several times. Speak it only once at each stop.
+            guard let demo, promptedLesson != demo else { return }
+            promptedLesson = demo
+            if demo == .jump { faces[.jump]?.accessibilityValue = "Tap to jump" }
+            if UIAccessibility.isVoiceOverRunning {
+                let cue = demo == .jump ? "Jump over the cart." : "Hit the skeleton."
+                UIAccessibility.post(notification: .announcement, argument: cue)
+            }
+        }
     }
     private var faces: [Key: KeyFace] = [:]
     // Keep the most recently engaged direction last so a second thumb can override the first.
@@ -303,7 +321,7 @@ final class CombatPad: UIView {
         for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
             guard let contact = PadContact(at: touch.location(in: self), in: bounds, keys: keys, simple: simple) else { continue }
             held.append((touch, contact))
-            if contact.key == .jump { jump() }
+            if contact.key == .jump { requestJump() }
         }
         refresh()
     }
@@ -317,7 +335,7 @@ final class CombatPad: UIView {
             guard contact != held[index].contact else { continue }
             held.remove(at: index)
             held.append((touch, contact))
-            if contact.key == .jump { jump() }
+            if contact.key == .jump { requestJump() }
             changed = true
         }
         if changed { refresh() }
@@ -338,10 +356,15 @@ final class CombatPad: UIView {
         refresh()
     }
 
+    private func requestJump() {
+        faces[.jump]?.accessibilityValue = nil
+        jump()
+    }
+
     private func accessibilityPress(_ key: Key) {
         switch key {
         case .left, .right: accessibleDirection = accessibleDirection == key ? nil : key
-        case .jump: jump()
+        case .jump: requestJump()
         case .strike where simple:
             // The scene buffers this single press just like a quick tap.
             strike(true)
@@ -366,8 +389,8 @@ final class CombatPad: UIView {
         for (key, face) in faces {
             switch key {
             case .left, .right: face.light(active == key)
-            case .jump: face.light(demo == .jump || held.contains { $0.contact.key == .jump })
-            case .strike: face.light(demo == .hit || isStriking)
+            case .jump: face.light(held.contains { $0.contact.key == .jump }, demo: demo == .jump)
+            case .strike: face.light(isStriking, demo: demo == .hit)
             }
         }
     }

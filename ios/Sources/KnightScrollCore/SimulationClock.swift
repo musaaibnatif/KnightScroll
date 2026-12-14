@@ -4,6 +4,9 @@ public struct SimulationClock: Sendable {
     private var previousTime: Double?
     private var accumulatedTime = 0.0
 
+    /// The position between the last two states for an additional display refresh.
+    public var fraction: Double { min(1, accumulatedTime / Self.stepDuration) }
+
     public init() {}
 
     public mutating func reset() {

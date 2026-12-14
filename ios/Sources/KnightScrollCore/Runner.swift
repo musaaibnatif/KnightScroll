@@ -11,9 +11,9 @@ extension GameSession {
     }
 
     public var lesson: RunnerLesson? {
-        guard plan?.learnControls == true, !lessonComplete, player.grounded, player.canMove else { return nil }
+        guard plan?.learnControls == true, !lessonComplete, player.grounded else { return nil }
         if player.x >= Self.takeoffX { return .jump }
-        if let first = enemies.first(where: { $0.id == 0 && $0.health > 0 }),
+        if player.canMove, let first = enemies.first(where: { $0.id == 0 && $0.health > 0 }),
            (0...95).contains(first.x - player.x) { return .hit }
         return nil
     }
@@ -87,5 +87,25 @@ extension GameSession {
             closest = enemy
         }
         return closest
+    }
+}
+
+/// Repeat the hint while the lesson is unresolved. Holding Hit at the cart
+/// cannot defer Jump, even during the recovery frames of a swing.
+public struct RunnerGuidance: Sendable {
+    private var waiting: RunnerLesson?
+    private var elapsed = 0
+    public var demo: RunnerLesson? { elapsed >= 180 ? waiting : nil }
+    public var demoTick: Int { max(0, elapsed - 180) }
+
+    public init() {}
+
+    public mutating func step(_ lesson: RunnerLesson?, input: GameInput) {
+        if waiting != lesson || lesson == nil || input.jump || (lesson == .hit && input.attack) {
+            waiting = lesson
+            elapsed = 0
+        } else {
+            elapsed = (elapsed + 1) % 222
+        }
     }
 }

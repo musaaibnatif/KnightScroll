@@ -12,6 +12,11 @@ final class RoadScenery {
     private var art: GameArt?
     private var signsVisible = true
     private var boat: SKNode?
+    private var motion = MotionTrack()
+
+    func presentBoat(at fraction: Double) {
+        boat?.position = motion.sample(fraction)
+    }
     private var sail: SKSpriteNode?
 
     private struct State: Equatable {
@@ -31,7 +36,7 @@ final class RoadScenery {
         sail = nil
     }
 
-    func draw(_ session: GameSession, art: GameArt) {
+    func draw(_ session: GameSession, art: GameArt, continuous: Bool) {
         guard let plan = session.plan else { return }
         signsVisible = !plan.simpleControls
         if self.art !== art {
@@ -53,7 +58,7 @@ final class RoadScenery {
             sections[index] = (state, group)
             node.addChild(group)
         }
-        drawBoat(session.road.deck, tick: session.tick)
+        drawBoat(session.road.deck, tick: session.tick, continuous: continuous)
     }
 
     private func state(at index: Int, session: GameSession, plan: RoadPlan) -> State {
@@ -258,7 +263,7 @@ final class RoadScenery {
         course(.beam, group, from: left, to: right, bottom: step.y - 19, height: 19, z: 1.25)
     }
 
-    private func drawBoat(_ deck: Surface?, tick: Int) {
+    private func drawBoat(_ deck: Surface?, tick: Int, continuous: Bool) {
         guard let deck else {
             boat?.removeFromParent()
             boat = nil
@@ -266,6 +271,7 @@ final class RoadScenery {
             return
         }
         if boat == nil {
+            motion = MotionTrack()
             let hull = SKNode()
             let width = deck.endX - deck.startX
             course(.beam, hull, from: 0, to: width, bottom: -34, height: 34, z: 1.5)
@@ -273,7 +279,8 @@ final class RoadScenery {
             node.addChild(hull)
             boat = hull
         }
-        boat?.position = CGPoint(x: deck.startX, y: deck.y)
+        motion.move(to: CGPoint(x: deck.startX, y: deck.y), continuous: continuous)
+        presentBoat(at: 1)
         let index = UIAccessibility.isReduceMotionEnabled ? 0 : tick / 12 % 3
         if let frame = texture(.ship(index)), sail?.texture !== frame {
             sail?.texture = frame

@@ -9,7 +9,18 @@ final class KnightEffects {
     private var events = KnightEffectEvents()
     private let nodes = KnightAppearance.Layer.allCases.map { _ in SKSpriteNode() }
 
+    // Landing, impact and echo marks stay in world space as the knight
+    // moves between ticks. The mantle and burst remain attached to its pose.
+    private var marks: [(node: SKSpriteNode, position: CGPoint)] = []
+
+    func alignMarks(to origin: CGPoint) {
+        for mark in marks {
+            mark.node.position = CGPoint(x: mark.position.x - origin.x, y: mark.position.y - origin.y)
+        }
+    }
+
     func reset() {
+        marks.removeAll(keepingCapacity: true)
         events = KnightEffectEvents()
         for node in nodes {
             node.removeFromParent()
@@ -27,6 +38,7 @@ final class KnightEffects {
     }
 
     func draw(parent: SKNode, appearance: KnightAppearance, art: GameArt) {
+        marks.removeAll(keepingCapacity: true)
         for node in nodes { node.isHidden = true }
         for effect in appearance.effects {
             let node = nodes[effect.layer.rawValue]
@@ -44,6 +56,9 @@ final class KnightEffects {
             node.texture = texture
             // Convert world marks back into the moving knight's local space.
             node.position = CGPoint(x: effect.x - appearance.actor.x, y: effect.y - appearance.actor.y)
+            if effect.layer != .mantle && effect.layer != .burst {
+                marks.append((node, CGPoint(x: effect.x, y: effect.y)))
+            }
             let isEcho = effect.layer == .echo
             node.anchorPoint = isEcho ? CGPoint(x: 0.5, y: 10.0 / 96) : CGPoint(x: 0.5, y: 0.5)
             node.size = CGSize(width: isEcho ? effect.height * 1.5 : effect.height, height: effect.height)

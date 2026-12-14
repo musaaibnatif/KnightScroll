@@ -66,6 +66,9 @@ final class GameScene: SKScene {
 
     private lazy var session = GameSession(seed: 0, frames: art.frames)
     private var clock = SimulationClock()
+    private var cameraTrack = RoadCamera()
+    private var interpolate: Bool { view?.preferredFramesPerSecond == 120 }
+    private var samplingMotion = false
     private var movement = 0
     private var jumpPressed = false
     private var strikeHeld = false
@@ -81,24 +84,26 @@ final class GameScene: SKScene {
     #if DEBUG
     private var preparedTestDuel = false
     private var inspectFire = false
+    private var holdFixture = false
+    private(set) var didRepeatSwing = false
+    var onRepeatSwing: (() -> Void)?
     #endif
     private var playing = false
     private var simple: Bool { session.plan?.simpleControls == true }
-    private var idleLesson: RunnerLesson?
-    private var idleTicks = 0
-    private var demo: RunnerLesson? {
-        (180..<222).contains(idleTicks) ? idleLesson : nil
-    }
+    private var guidance = RunnerGuidance()
+    private var demo: RunnerLesson? { guidance.demo }
 
     var crossingPost: CGPoint {
-        convertPoint(toView: CGPoint(x: session.player.x, y: 0))
+        let local = session.player.x.truncatingRemainder(dividingBy: RoadState.districtWidth)
+        let post = local >= RoadState.secondPost ? RoadState.secondPost : RoadState.firstPost
+        return convertPoint(toView: CGPoint(x: session.player.x - local + post, y: 0))
     }
 
     func cross(_ choice: Crossing) {
         guard playing, session.selectCrossing(choice) else { return }
         resetInput()
         clock.reset()
-        frameCamera()
+        samplingMotion = false
         drawSession()
         publishStatus()
     }
@@ -157,11 +162,12 @@ final class GameScene: SKScene {
     @discardableResult
     func start(seed: UInt64, order: EncounterOrder, withShield: Bool = false, plan: RoadPlan? = nil) -> Bool {
         session = GameSession(seed: seed, order: order, frames: art.frames, plan: plan)
-        idleLesson = nil
-        idleTicks = 0
+        guidance = RunnerGuidance()
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
         inspectFire = false
+        didRepeatSwing = false
+        holdFixture = arguments.contains("-ui-test-hold") && arguments.contains("-ui-test-watchfire") && !preparedTestDuel
         if arguments.contains("-ui-test-crossing") { session.prepareForUITestCrossing() }
         if arguments.contains("-ui-test-supplies") { session.prepareForUITestSupplies() }
         if arguments.contains("-ui-test-watchfire") && !preparedTestDuel {
@@ -199,7 +205,7 @@ final class GameScene: SKScene {
         guard session.chooseFire(technique, replacing: replacing, heal: heal, shield: shield) else { return false }
         for event in session.events { show(event) }
         #if DEBUG
-        inspectFire = simple && ProcessInfo.processInfo.arguments.contains("-ui-test-watchfire")
+        inspectFire = simple && !holdFixture && ProcessInfo.processInfo.arguments.contains("-ui-test-watchfire")
         #endif
         previousStatus = nil
         return true
@@ -212,6 +218,7 @@ final class GameScene: SKScene {
         hitStopTicks = 0
         effects.removeAllChildren()
         setPaused(false)
+        frameCamera(reset: true)
         drawSession()
         publishStatus()
         return true
@@ -219,6 +226,8 @@ final class GameScene: SKScene {
 
     func setPaused(_ paused: Bool) {
         playing = !paused
+        if samplingMotion { presentMotion(at: 1) }
+        samplingMotion = false
         resetInput()
         if paused {
             if session.fire == nil { feedback.silence() }
@@ -243,6 +252,10 @@ final class GameScene: SKScene {
     override func update(_ currentTime: TimeInterval) {
         guard playing else { return }
         #if DEBUG
+        if holdFixture && (didRepeatSwing || (session.tick == 0 && !strikeHeld)) {
+            clock.reset()
+            return
+        }
         if inspectFire {
             guard jumpPressed || strikeBuffer > 0 else {
                 publishStatus()
@@ -254,7 +267,11 @@ final class GameScene: SKScene {
         #endif
         guard session.crossingOptions.isEmpty else { return }
         let steps = clock.steps(at: currentTime)
-        guard steps > 0 else { return }
+        guard steps > 0 else {
+            if samplingMotion { presentMotion(at: interpolate ? clock.fraction : 1) }
+            return
+        }
+        let startTick = session.tick
         for _ in 0..<steps {
             if session.fire != nil || session.journey.practiceComplete || !session.crossingOptions.isEmpty { break }
             if session.endReason != nil {
@@ -270,18 +287,20 @@ final class GameScene: SKScene {
                 continue
             }
             // A quick tap just before recovery ends should fire on the first legal tick.
-            let lesson = session.lesson
-            if lesson == nil || lesson != idleLesson || jumpPressed || strikeHeld || strikeBuffer > 0 {
-                idleLesson = lesson
-                idleTicks = 0
-            } else if idleTicks < 222 {
-                idleTicks += 1
-            }
+            let input = GameInput(move: Double(movement), jump: jumpPressed, attack: strikeHeld || strikeBuffer > 0)
+            guidance.step(session.lesson, input: input)
             let oldAction = session.player.action
             let wasGrounded = session.player.grounded
-            session.step(GameInput(move: Double(movement), jump: jumpPressed, attack: strikeHeld || strikeBuffer > 0))
+            session.step(input)
+            frameCamera()
             wardrobe.record(session, wasGrounded: wasGrounded)
             let beganSwing = session.player.action == .windup && oldAction != .windup
+            #if DEBUG
+            if holdFixture && beganSwing && session.journey.fires > 0 && session.fire == nil {
+                didRepeatSwing = true
+                onRepeatSwing?()
+            }
+            #endif
             strikeBuffer = beganSwing ? 0 : max(0, strikeBuffer - 1)
             feedback.play(session.events, swung: beganSwing)
             battleLine = 0
@@ -294,9 +313,14 @@ final class GameScene: SKScene {
             }
             if !rewards.isEmpty { onProgress?(rewards) }
         }
-        if !session.crossingOptions.isEmpty { resetInput() }
-        frameCamera()
+        let atFork = !session.crossingOptions.isEmpty
+        if atFork { resetInput() }
+        // Keep animation frames and gameplay events on the 60 Hz clock. Only
+        // positions are sampled between successive ordinary simulation ticks.
+        samplingMotion = interpolate && playing && steps == 1 && session.tick == startTick + 1
+            && !atFork && session.endReason == nil && session.fire == nil && !session.journey.practiceComplete
         drawSession()
+        if samplingMotion { presentMotion(at: clock.fraction) }
         publishStatus()
     }
 
@@ -305,27 +329,46 @@ final class GameScene: SKScene {
     private func frameCamera(reset: Bool = false) {
         guard size.height > 0 else { return }
         let scale = 560 / size.height
-        let width = size.width * scale
-        let playerX = CGFloat(session.player.x)
-        worldCamera.setScale(scale)
+        if reset {
+            samplingMotion = false
+            worldCamera.setScale(scale)
+        }
+        cameraTrack.follow(playerX: session.player.x, width: size.width * scale,
+                           leadingInset: (view?.safeAreaInsets.left ?? 0) * scale,
+                           simple: simple, classicRoad: session.plan == nil, aboard: session.road.onFerry,
+                           reduced: UIAccessibility.isReduceMotionEnabled, reset: reset)
+        if reset { presentCamera(at: 1) }
+    }
 
-        var x = worldCamera.position.x
-        if reset { x = playerX + width * 0.15 }
-        // Keep the camera steady during small retreats and leave room to read incoming threats.
-        x = min(max(x, playerX + width * 0.06), playerX + width * 0.22)
-        let targetY: CGFloat = session.plan == nil ? 194 : (session.road.onFerry ? 108 : 149)
-        let centerY = reset || UIAccessibility.isReduceMotionEnabled ? targetY :
-            worldCamera.position.y + (targetY - worldCamera.position.y) * 0.14
-        worldCamera.position = CGPoint(x: max(width / 2, x), y: centerY)
+    private func presentCamera(at fraction: Double) {
+        guard size.height > 0 else { return }
+        let width = size.width * 560 / size.height
+        let center = cameraTrack.motion.sample(fraction)
+        worldCamera.position = center
         for layer in layers {
-            layer.layout(centerX: worldCamera.position.x, width: width, bottom: worldCamera.position.y - 280)
+            layer.layout(centerX: center.x, width: width, bottom: center.y - 280)
+        }
+    }
+
+    private func presentMotion(at fraction: Double) {
+        presentCamera(at: fraction)
+        landmarks.presentBoat(at: fraction)
+        for fighter in fighterNodes.values { fighter.present(at: fraction) }
+        if let player = fighterNodes[session.player.id] {
+            wardrobe.alignMarks(to: player.root.position)
+        }
+        if !pickupNodes.isEmpty {
+            let bob = UIAccessibility.isReduceMotionEnabled ? 0 : sin((Double(session.tick) - 1 + fraction) / 15) * 6
+            for pickup in session.pickups {
+                pickupNodes[pickup.id]?.position.y = pickup.y + 32 + bob
+            }
         }
     }
 
     private func drawSession() {
-        landmarks.draw(session, art: art)
-        let sections = Set(session.sections.map(\.index))
-        for index in Array(sectionNodes.keys) where !sections.contains(index) {
+        if !samplingMotion { presentCamera(at: 1) }
+        landmarks.draw(session, art: art, continuous: samplingMotion)
+        for index in sectionNodes.keys where !session.sections.contains(where: { $0.index == index }) {
             sectionNodes.removeValue(forKey: index)?.removeFromParent()
         }
         for section in session.sections where sectionNodes[section.index] == nil {
@@ -335,15 +378,14 @@ final class GameScene: SKScene {
         }
 
         let appearance = wardrobe.sample(session, outfit: showEffects ? outfit : Outfit(), rank: rank)
-        let fighters = [session.player] + session.enemies
-        let ids = Set(fighters.map(\.id))
-        for id in Array(fighterNodes.keys) where !ids.contains(id) {
+        for id in fighterNodes.keys where id != session.player.id && !session.enemies.contains(where: { $0.id == id }) {
             fighterNodes.removeValue(forKey: id)?.root.removeFromParent()
         }
         let nearestThreat = simple ? session.enemies.lazy.filter {
             $0.action == .windup && $0.health > 0
         }.min { abs($0.x - session.player.x) < abs($1.x - session.player.x) }?.id : nil
-        for fighter in fighters {
+        for index in -1..<session.enemies.count {
+            let fighter = index == -1 ? session.player : session.enemies[index]
             let node: FighterNode
             if let existing = fighterNodes[fighter.id] {
                 node = existing
@@ -355,8 +397,9 @@ final class GameScene: SKScene {
             let deathFrame: Int? = fighter.id == session.player.id && session.endReason != nil ? defeatTicks / 4 : nil
             node.draw(fighter, deathFrame: deathFrame, tick: session.tick, art: art,
                       simple: simple, warn: nearestThreat == fighter.id,
-                      demo: demo, demoTick: max(0, idleTicks - 180),
-                      blade: demo == .hit && showEffects ? outfit.blade : appearance.blade)
+                      demo: fighter.visualPose == .attack ? nil : demo, demoTick: guidance.demoTick,
+                      blade: demo == .hit && showEffects ? outfit.blade : appearance.blade,
+                      continuous: samplingMotion)
             let distant = session.road.onFerry && fighter.id != session.player.id && !session.road.isDeckEnemy(fighter.id)
             node.root.alpha = distant ? 0.18 : 1
             if fighter.id == session.player.id {
@@ -367,8 +410,7 @@ final class GameScene: SKScene {
     }
 
     private func drawItems() {
-        let chests = Set(session.chests.map(\.id))
-        for id in Array(chestNodes.keys) where !chests.contains(id) {
+        for id in chestNodes.keys where !session.chests.contains(where: { $0.id == id }) {
             chestNodes.removeValue(forKey: id)?.root.removeFromParent()
         }
         for chest in session.chests {
@@ -383,8 +425,7 @@ final class GameScene: SKScene {
             node.draw(chest, simple: simple)
         }
 
-        let pickups = Set(session.pickups.map(\.id))
-        for id in Array(pickupNodes.keys) where !pickups.contains(id) {
+        for id in pickupNodes.keys where !session.pickups.contains(where: { $0.id == id }) {
             pickupNodes.removeValue(forKey: id)?.removeFromParent()
         }
         let bob = UIAccessibility.isReduceMotionEnabled ? 0 : sin(Double(session.tick) / 15) * 6
@@ -472,10 +513,13 @@ final class GameScene: SKScene {
     private func makeSection(_ section: WorldSection) -> SKNode {
         let node = SKNode()
         for surface in section.surfaces {
-            let width = CGFloat(surface.endX - surface.startX)
-            let depth: CGFloat = surface.oneWay ? 19 : 101
+            // Continue the stonework behind the starting boundary and below
+            // the ferry camera. The walkable collision surfaces stay unchanged.
+            let start = surface.startX == 0 && !surface.oneWay ? -400.0 : surface.startX
+            let width = CGFloat(surface.endX - start)
+            let depth: CGFloat = surface.oneWay ? 19 : 180
             let stone = SKShapeNode(rect: CGRect(x: 0, y: -depth, width: width, height: depth))
-            stone.position = CGPoint(x: surface.startX, y: surface.y)
+            stone.position = CGPoint(x: start, y: surface.y)
             stone.fillColor = surface.oneWay ? UIColor(hex: 0x363846) : UIColor(hex: 0x181b28)
             stone.strokeColor = .clear
             node.addChild(stone)
@@ -513,7 +557,7 @@ final class GameScene: SKScene {
         if defeatTicks >= Self.defeatDuration {
             let enemy = session.defeatedBy ?? .skeleton
             let name = enemy == .skeleton && session.defeatedByElite ? "Elite skeleton" : enemy.title
-            defeat = name + "  ·  " + enemy.advice
+            defeat = name + "  /  " + enemy.advice
         }
         let buffs = PickupKind.allCases.compactMap { kind -> BuffDisplay? in
             guard let remaining = session.buffTicks[kind], remaining > 0 else { return nil }
@@ -575,10 +619,11 @@ final class GameArt {
         let manifest = try? Data(contentsOf: manifestURL)
         frames = manifest.flatMap { try? ActorFrames(data: $0) } ?? .fallback
         for file in files where file.pathExtension == "png" {
-            guard let image = UIImage(contentsOfFile: file.path) else { continue }
+            let name = file.deletingPathExtension().lastPathComponent
+            guard let image = TownPixels.image(name, crop: nil) else { continue }
             let texture = SKTexture(image: image)
             texture.filteringMode = .nearest
-            textures[file.deletingPathExtension().lastPathComponent] = texture
+            textures[name] = texture
         }
         SKTexture.preload(Array(textures.values)) {}
     }
@@ -646,6 +691,9 @@ private final class ChestNode {
     private let closed: SKSpriteNode
     private let open: SKSpriteNode
     private let lock = outlinedLabel("GUARDED", size: 13, color: 0xffdc82)
+    private static let lockTexture = UIImage(systemName: "lock.fill")?
+        .withTintColor(UIColor(hex: 0xffdc82), renderingMode: .alwaysOriginal)
+    private let lockBadge = SKSpriteNode(color: UIColor(hex: 0x18161e), size: CGSize(width: 30, height: 32))
 
     init(art: GameArt) {
         closed = SKSpriteNode(texture: art.texture(named: "chest_closed"))
@@ -657,13 +705,23 @@ private final class ChestNode {
         }
         lock.position.y = 47
         root.addChild(lock)
+        if let image = Self.lockTexture {
+            let icon = SKSpriteNode(texture: SKTexture(image: image))
+            icon.size = CGSize(width: 17, height: 22)
+            icon.zPosition = 1
+            lockBadge.addChild(icon)
+            lockBadge.position.y = 58
+            lockBadge.zPosition = 1
+            root.addChild(lockBadge)
+        }
     }
 
     func draw(_ chest: MarchChest, simple: Bool) {
         root.position = CGPoint(x: chest.x, y: chest.y)
         closed.isHidden = chest.isOpen
         open.isHidden = !chest.isOpen
-        lock.isHidden = simple || !chest.isLocked || chest.isOpen
+        lock.isHidden = (simple && lockBadge.parent != nil) || !chest.isLocked || chest.isOpen
+        lockBadge.isHidden = !simple || !chest.isLocked || chest.isOpen
     }
 }
 
@@ -677,6 +735,17 @@ private final class FighterNode {
     private let cooldownTrack = SKSpriteNode(color: .clear, size: .zero)
     private let cooldownFill = SKSpriteNode(color: .clear, size: .zero)
     private var fireball: SKSpriteNode?
+    private var motion = MotionTrack()
+    private var projectile = MotionTrack()
+
+    func present(at fraction: Double) {
+        root.position = motion.sample(fraction)
+        if let fireball, !fireball.isHidden {
+            let position = projectile.sample(fraction)
+            fireball.position = CGPoint(x: position.x - root.position.x, y: position.y - root.position.y)
+        }
+    }
+
     private var warming = false
     private let tell = outlinedLabel("!", size: 24, color: 0xffdc82)
     private let eliteLabel = outlinedLabel("ELITE", size: 13, color: 0xffc850)
@@ -736,7 +805,7 @@ private final class FighterNode {
     }
 
     func draw(_ fighter: Fighter, deathFrame: Int?, tick: Int, art: GameArt,
-              simple: Bool, warn: Bool, demo: RunnerLesson?, demoTick: Int, blade: Cosmetic?) {
+              simple: Bool, warn: Bool, demo: RunnerLesson?, demoTick: Int, blade: Cosmetic?, continuous: Bool) {
         var placement = fighter.placement
         if knight, let demo {
             // Only pose the sprite. A hint never moves the player, hits a foe, or consumes a tap.
@@ -749,6 +818,7 @@ private final class FighterNode {
                                        facing: 1, scale: placement.scale)
         }
         root.position = CGPoint(x: placement.x, y: placement.y)
+        motion.move(to: root.position, continuous: continuous)
         root.zPosition = knight ? 3 : 2
         art.draw(sprite, at: placement, deathFrame: deathFrame, blade: blade)
         if let ember = fighter.ember {
@@ -762,6 +832,7 @@ private final class FighterNode {
                 fireball = node
             }
             node.texture = art.cell("fireball", index: (tick / 4) % 3, count: 3)
+            projectile.move(to: CGPoint(x: ember.x, y: ember.y), continuous: continuous && !node.isHidden)
             node.position = CGPoint(x: ember.x - placement.x, y: ember.y - placement.y)
             node.xScale = ember.speed > 0 ? -1 : 1
             node.color = UIColor(hex: 0x96eaff)

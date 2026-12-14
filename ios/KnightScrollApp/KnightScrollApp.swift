@@ -48,7 +48,7 @@ private struct AlignmentSheet: View {
         HStack(spacing: 16) {
             ForEach(1...2, id: \.self) { frame in
                 VStack(spacing: 3) {
-                    Text("\(theme.title) · \(frame == 1 ? "High" : "Low") · Gameplay / Armory")
+                    Text("\(theme.title) / \(frame == 1 ? "High" : "Low") / Gameplay / Armory")
                         .font(.system(size: 13, weight: .medium))
                     HStack(spacing: 0) {
                         AlignmentCanvas(frame: frame, facing: facing, theme: theme) {
@@ -136,8 +136,14 @@ private struct GameScreen: View {
     var body: some View {
         ZStack {
             MarchStyle.void.ignoresSafeArea()
-            GameCanvas(scene: game.scene)
+            GameCanvas(game: game, active: scenePhase == .active && game.phase == .playing
+                       && game.run.crossings.isEmpty && !game.adBusy, highRefresh: game.highRefreshEnabled)
                 .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+            if (game.phase == .title && (showSettings || !game.simpleControls)) ||
+                (game.phase == .town && !game.simpleControls) {
+                TownBackdrop(kingdom: game.kingdom)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
 
             if showSettings && game.phase == .title {
                 MarchStyle.void.opacity(0.72).ignoresSafeArea()
@@ -222,7 +228,7 @@ private struct GameScreen: View {
                             .accessibilityIdentifier("return-prompt")
                     }
                     if game.canWatchRevive {
-                        Button("Watch ad · Revive with 50 Vitality") { game.watchRevive() }
+                        Button("Watch ad / Revive with 50 Vitality") { game.watchRevive() }
                             .buttonStyle(MenuAction())
                             .disabled(game.adBusy)
                             .accessibilityIdentifier("reward-revive")
@@ -279,7 +285,7 @@ private struct GameScreen: View {
                 Button("Settings") { showSettings = true }.buttonStyle(MenuAction())
             }
             if game.canWatchSupplies {
-                Button("Watch ad · Start with 10s Shield") { game.watchSupplies() }
+                Button("Watch ad / Start with 10s Shield") { game.watchSupplies() }
                     .buttonStyle(MenuAction())
                     .disabled(game.adBusy)
                     .accessibilityIdentifier("reward-supplies")
@@ -422,18 +428,65 @@ private struct GameScreen: View {
 
 @MainActor
 private struct GameCanvas: UIViewRepresentable {
-    let scene: GameScene
+    let game: GameCoordinator
+    let active: Bool
+    let highRefresh: Bool
 
-    func makeUIView(context: Context) -> SKView {
-        let view = SKView()
+    func makeUIView(context: Context) -> RoadView {
+        let view = RoadView(frame: .zero)
+        view.game = game
         view.backgroundColor = UIColor(MarchStyle.void)
-        view.preferredFramesPerSecond = 60
         view.isUserInteractionEnabled = false
-        view.presentScene(scene)
+        view.presentScene(game.scene)
         return view
     }
 
-    func updateUIView(_ view: SKView, context: Context) {}
+    func updateUIView(_ view: RoadView, context: Context) {
+        view.configure(active: active, highRefresh: highRefresh)
+    }
+}
+
+/// The road stays mounted behind overlays so pause can keep the final frame.
+/// A frozen road needs neither scene updates nor a running display loop.
+@MainActor
+private final class RoadView: SKView {
+    weak var game: GameCoordinator?
+    private var highRefresh = false
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: .NSProcessInfoPowerStateDidChange, object: nil)
+        center.removeObserver(self, name: ProcessInfo.thermalStateDidChangeNotification, object: nil)
+        guard window != nil else { isPaused = true; return }
+        center.addObserver(self, selector: #selector(budgetChanged), name: .NSProcessInfoPowerStateDidChange, object: nil)
+        center.addObserver(self, selector: #selector(budgetChanged), name: ProcessInfo.thermalStateDidChangeNotification, object: nil)
+        budgetChanged()
+    }
+
+    @objc private nonisolated func budgetChanged() {
+        Task { @MainActor [weak self] in
+            guard let self, let screen = self.window?.screen else { return }
+            let supported = screen.maximumFramesPerSecond >= 120
+            if self.game?.supportsHighRefresh != supported { self.game?.supportsHighRefresh = supported }
+            self.applyRate()
+        }
+    }
+
+    func configure(active: Bool, highRefresh: Bool) {
+        self.highRefresh = highRefresh
+        if isPaused == active { isPaused = !active }
+        applyRate()
+    }
+
+    private func applyRate() {
+        let system = ProcessInfo.processInfo
+        let rate = DisplayRate.requested(highRefresh: highRefresh && !isPaused,
+                                         maximum: window?.screen.maximumFramesPerSecond ?? 60,
+                                         lowPower: system.isLowPowerModeEnabled,
+                                         thermalPressure: system.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue)
+        if preferredFramesPerSecond != rate { preferredFramesPerSecond = rate }
+    }
 }
 
 @MainActor
@@ -508,6 +561,10 @@ private struct PlaytestSettings: View {
                         Toggle("Auto-run", isOn: Binding(get: { game.simpleControls }, set: { game.setSimpleControls($0) }))
                             .frame(minHeight: 44).padding(.horizontal, 8).accessibilityIdentifier("simple-controls")
                     }
+                    if game.supportsHighRefresh {
+                        Toggle("120 FPS", isOn: $game.highRefreshEnabled)
+                            .frame(minHeight: 44).padding(.horizontal, 8).accessibilityIdentifier("game-high-refresh")
+                    }
                     Toggle("Knight effects", isOn: $game.showEffects)
                         .frame(minHeight: 44).padding(.horizontal, 8)
                     HStack(spacing: 24) {
@@ -564,7 +621,7 @@ private struct PlaytestSettings: View {
             }
             report = nil
         }
-        .alert("Couldn’t export the report", isPresented: $showExportError) { Button("OK") {} }
+        .alert("Couldn't export the report", isPresented: $showExportError) { Button("OK") {} }
         .confirmationDialog("Leave this playtest and erase its data?", isPresented: $confirmWithdraw, titleVisibility: .visible) {
             Button("Leave and erase", role: .destructive) { game.withdraw() }
         }

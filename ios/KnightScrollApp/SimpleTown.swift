@@ -41,7 +41,10 @@ struct SimpleTown: View {
             .padding(.horizontal, 14).padding(.vertical, 8)
             .frame(maxWidth: 850)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(MarchStyle.void.opacity(0.54).ignoresSafeArea())
+            .background {
+                TownBackdrop(kingdom: realm)
+                    .overlay(MarchStyle.void.opacity(0.54).ignoresSafeArea())
+            }
             .font(MarchStyle.font(15))
             .foregroundStyle(MarchStyle.parchment)
             .multilineTextAlignment(.center)
@@ -87,26 +90,7 @@ struct SimpleTown: View {
                 .buttonStyle(MenuAction())
                 .accessibilityLabel("Back")
                 .accessibilityIdentifier("kingdom-back")
-            Spacer()
-            if case .town = page {
-                Button { page = .details(.town) } label: { Image(systemName: "ellipsis") }
-                    .buttonStyle(MenuAction())
-                    .accessibilityLabel("Town details")
-                    .accessibilityIdentifier("town-more")
-            } else if case .looks = page, !realm.sealPreview.isEmpty {
-                Button {
-                    selected = realm.sealPreview.first
-                    opening = realm.openings
-                    page = .offers
-                } label: {
-                    Label("Surprise", systemImage: "gift.fill")
-                }
-                .buttonStyle(MenuAction(prominent: true))
-                .accessibilityHint("Preview a choice of new looks for one seal.")
-                .accessibilityIdentifier("open-seal")
-            }
-        }
-        .overlay {
+            Spacer(minLength: 0)
             HStack(spacing: 12) {
                 Text(heading).font(MarchStyle.font(22, relativeTo: .title2))
                     .accessibilityAddTraits(.isHeader)
@@ -120,8 +104,27 @@ struct SimpleTown: View {
             }
             .foregroundStyle(MarchStyle.bright)
             .lineLimit(1).minimumScaleFactor(0.6)
-            .padding(.horizontal, 150)
-            .allowsHitTesting(false)
+            Spacer(minLength: 0)
+            if case .town = page {
+                Button { page = .details(.town) } label: { Image(systemName: "ellipsis") }
+                    .buttonStyle(MenuAction())
+                    .accessibilityLabel("Town details")
+                    .accessibilityIdentifier("town-more")
+            } else if case .looks = page, !realm.sealPreview.isEmpty {
+                Button {
+                    selected = realm.sealPreview.first
+                    opening = realm.openings
+                    page = .offers
+                } label: {
+                    Label("Surprise", systemImage: "gift.fill")
+                }
+                .lineLimit(1).minimumScaleFactor(0.6)
+                .buttonStyle(MenuAction(prominent: true))
+                .accessibilityHint("Preview a choice of new looks for one seal.")
+                .accessibilityIdentifier("open-seal")
+            } else {
+                Color.clear.frame(width: 44, height: 1)
+            }
         }
     }
 
@@ -293,7 +296,7 @@ struct SimpleTown: View {
     private var closet: some View {
         HStack(spacing: 14) {
             VStack(spacing: 4) {
-                KnightPreview(outfit: preview, rank: realm.moonsteelRank)
+                KnightPreview(outfit: preview, rank: realm.moonsteelRank, featured: selected)
                 wardrobeAction
             }
             .frame(width: 164)
@@ -426,7 +429,8 @@ struct SimpleTown: View {
                 ForEach(Array(realm.sealPreview.enumerated()), id: \.element) { index, item in
                     Button { selected = item } label: {
                         VStack(spacing: 5) {
-                            KnightPreview(outfit: realm.equipped.previewing(item), rank: realm.moonsteelRank)
+                            KnightPreview(outfit: realm.equipped.previewing(item), rank: realm.moonsteelRank,
+                                          featured: item, still: true)
                             HStack(spacing: 3) {
                                 EffectIcon(item: item)
                                 Text(item.title).lineLimit(1).minimumScaleFactor(0.65)
@@ -467,7 +471,7 @@ struct SimpleTown: View {
 
     private func reward(_ item: Cosmetic) -> some View {
         VStack(spacing: 10) {
-            KnightPreview(outfit: realm.equipped, rank: realm.moonsteelRank)
+            KnightPreview(outfit: realm.equipped, rank: realm.moonsteelRank, featured: item)
                 .scaleEffect(1.28).frame(width: 195, height: 136)
             Text(item.title)
                 .font(MarchStyle.font(21)).foregroundStyle(MarchStyle.bright)

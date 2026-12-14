@@ -46,8 +46,8 @@ final class GameCoordinator: ObservableObject {
     private let classicServices: Bool
     var hasStudySettings: Bool { classicServices || study != nil || experiment != nil || hasLegacyReport }
     var canSwitchControls: Bool { phase == .title && !adBusy && !playtestEnabled && experiment == nil }
-    var gainedSupplies: Int { max(0, kingdom.lifetimeSupplies - startingSupplies) }
-    var gainedSeals: Int { max(0, kingdom.seals - startingSeals) }
+    var gainedSupplies: Int { receipt?.supplies ?? 0 }
+    var gainedSeals: Int { receipt?.seals ?? 0 }
 
     func setSimpleControls(_ enabled: Bool) {
         guard canSwitchControls, enabled != simpleControls else { return }
@@ -68,6 +68,11 @@ final class GameCoordinator: ObservableObject {
     @Published var selectedDistrict = District.wall
     @Published var selectedCharter: Charter?
     @Published var reservedTechnique: Technique?
+    // The active screen can change. A saved preference alone never enables 120 Hz.
+    @Published var supportsHighRefresh = false
+    @Published var highRefreshEnabled: Bool {
+        didSet { defaults.set(highRefreshEnabled, forKey: "march.highRefreshEnabled") }
+    }
     @Published var soundEnabled: Bool {
         didSet {
             defaults.set(!soundEnabled, forKey: "march.soundDisabled")
@@ -90,19 +95,23 @@ final class GameCoordinator: ObservableObject {
     private var plan: RoadPlan?
     private var townOrigin = GamePhase.title
     private var lastOpening: Opening?
-    private var startingSupplies = 0
-    private var startingSeals = 0
-    private var startedWithCrew = false
+    private var kingdomAtStart = Kingdom()
+    private var receipt: MarchReceipt?
     var isPractice: Bool { plan?.practice == true }
     var freePick: Bool { simpleControls || kingdom.freePick || research.directPicks }
     var canStudyRepair: Bool { !kingdom.crewRescued && lastOpening == nil && bestMeters == 0 && bestScore == 0 }
     var gateChanged: Bool { plan?.projects != kingdom.projects }
     var homecoming: String {
-        if !startedWithCrew && kingdom.crewRescued { return "Mara and Ivo reached Greywatch" }
-        let gained = kingdom.lifetimeSupplies - startingSupplies
-        let seals = max(0, kingdom.seals - startingSeals)
-        if seals > 0 { return "+\(seals) Forge Seal" + (seals == 1 ? "" : "s") + " in the Armory" }
-        if gained > 0 { return "+\(gained) " + (gained == 1 ? "supply" : "supplies") + " for Greywatch" }
+        guard let receipt else { return "" }
+        var earned: [String] = []
+        if receipt.rescuedCrew { earned.append("Mara and Ivo reached Greywatch") }
+        if receipt.seals > 0 {
+            earned.append("+\(receipt.seals) Forge Seal" + (receipt.seals == 1 ? "" : "s"))
+        }
+        if receipt.supplies > 0 {
+            earned.append("+\(receipt.supplies) " + (receipt.supplies == 1 ? "supply" : "supplies"))
+        }
+        if !earned.isEmpty { return earned.joined(separator: "  /  ") }
         return kingdom.crewRescued ? "" : "Reach the stranded builders at 25m"
     }
     @Published private(set) var phase: GamePhase = .title
@@ -219,6 +228,7 @@ final class GameCoordinator: ObservableObject {
         self.research = KingdomStudy(defaults: defaults)
         self.experiment = research.experiment
         self.showEffects = !defaults.bool(forKey: "march.effectsDisabled")
+        self.highRefreshEnabled = defaults.bool(forKey: "march.highRefreshEnabled")
         self.soundEnabled = !defaults.bool(forKey: "march.soundDisabled")
         self.hapticsEnabled = !defaults.bool(forKey: "march.hapticsDisabled")
         self.lastOpening = defaults.string(forKey: "march.lastOpening").flatMap(Opening.init(rawValue:))
@@ -244,6 +254,9 @@ final class GameCoordinator: ObservableObject {
         }
         adChanges = ads.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         scene.scaleMode = .resizeFill
+        #if DEBUG
+        scene.onRepeatSwing = { [weak self] in self?.objectWillChange.send() }
+        #endif
         scene.onUpdate = { [weak self] status in self?.receive(status) }
         scene.onEvent = { [weak self] event in self?.receive(event) }
         scene.showEffects = showEffects
@@ -285,10 +298,9 @@ final class GameCoordinator: ObservableObject {
         if plan != nil {
             kingdom.beginMarch()
             kingdom.save(to: defaults)
-            startingSupplies = kingdom.lifetimeSupplies
-            startingSeals = kingdom.seals
-            startedWithCrew = kingdom.crewRescued
         }
+        kingdomAtStart = kingdom
+        receipt = nil
         newMoonsteel = false
         fire = nil
         if featCompleted && recorder.showsFeat {
@@ -311,8 +323,13 @@ final class GameCoordinator: ObservableObject {
                                         withShield: withShield, plan: plan)
         #if DEBUG
         if simpleControls, ProcessInfo.processInfo.arguments.contains("-ui-test-result"), !kingdom.crewRescued {
-            receiveProgress([.rescue])
-            run.meters = 28
+            let withSeal = ProcessInfo.processInfo.arguments.contains("-ui-test-receipt")
+            var rewards: [KingdomEvent] = [.rescue]
+            if withSeal {
+                for index in 1...3 { rewards.append(.fire(index: index, district: .wall)) }
+            }
+            receiveProgress(rewards)
+            run.meters = withSeal ? 480 : 28
             run.defeat = "Skeleton"
             finishRun()
         }
@@ -348,7 +365,7 @@ final class GameCoordinator: ObservableObject {
 
     func resume() {
         guard phase == .paused else { return }
-        if backgroundedDuringRun {
+        if backgroundedDuringRun && !isPractice {
             recorder.recordResume()
             research.recordResume()
             if adsEnabled { adMetrics.recordActivePlay() }
@@ -360,7 +377,7 @@ final class GameCoordinator: ObservableObject {
 
     func returnToTitle() {
         guard !adBusy else { return }
-        if phase == .playing || phase == .paused || phase == .watchfire {
+        if !isPractice && (phase == .playing || phase == .paused || phase == .watchfire) {
             saveBests()
             recorder.endRun(defeated: false)
             research.endRun(meters: run.meters, defeated: false)
@@ -453,16 +470,22 @@ final class GameCoordinator: ObservableObject {
                                  kills: status.kills, demo: status.demo, crossings: status.crossings)
         if display != run { run = display }
         if let offer = status.fire {
+            saveBests()
+            if simpleControls {
+                // Holding Hit sends one touch-down. A pause would clear that hold
+                // without a new touch-down to restore it. Stay in active play for
+                // the automatic choice, but clear input on real interruptions.
+                let pick = offer.automaticChoice(reserved: plan?.reserved)
+                if scene.resolveFire(pick.technique, replacing: nil, heal: pick.heal, shield: pick.shield) {
+                    newMoonsteel = false
+                    if UIApplication.shared.applicationState != .active { pause() }
+                    return
+                }
+            }
+            // Manual controls and any offer the automatic policy couldn't resolve.
             fire = offer
             phase = .watchfire
             scene.setPaused(true)
-            saveBests()
-            if simpleControls {
-                // The progress callback already applied the fire, including Moonsteel.
-                // Resolve exactly one legal choice via the same engine as manual play.
-                let pick = offer.automaticChoice(reserved: plan?.reserved)
-                chooseFire(pick.technique, heal: pick.heal, shield: pick.shield)
-            }
             return
         }
         if isPractice && (status.practiceComplete || status.defeat != nil) {
@@ -476,6 +499,7 @@ final class GameCoordinator: ObservableObject {
     }
 
     private func finishRun() {
+        receipt = MarchReceipt(from: kingdomAtStart, to: kingdom)
         improvedBest = run.score > previousBestScore || run.meters > previousBestMeters
         saveBests()
         scene.setPaused(true)
@@ -666,6 +690,7 @@ extension GameCoordinator {
         plan = RoadPlan(kingdom: kingdom, reserved: technique, practice: true, opponent: opponent,
                         simpleControls: simpleControls)
         run = RunDisplay()
+        receipt = nil
         fire = nil
         backgroundedDuringRun = false
         scene.dress(kingdom)

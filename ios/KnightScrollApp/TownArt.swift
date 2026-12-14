@@ -183,20 +183,89 @@ struct ResidentSprite: View {
 }
 
 struct CharterBanner: View {
-    let banner: Banner
+    let banner: Banner?
+    var width: CGFloat = 40
 
     private var row: CGFloat {
-        switch banner.district {
+        switch banner?.district {
         case .wall: 192
-        case .gatehouse: 256
+        case .gatehouse, nil: 256
         case .crypt: 320
         }
     }
 
     var body: some View {
-        TownSprite(name: "castle", crop: CGRect(x: banner.charter == .highRoad ? 0 : 128,
+        TownSprite(name: "castle", crop: CGRect(x: banner?.charter == .highRoad ? 0 : 128,
                                                 y: row, width: 128, height: 48))
-            .frame(width: 40, height: 15)
+            .frame(width: width, height: width * 48 / 128)
+    }
+}
+
+/// Opaque scenery for menu screens. Each crossing raises a gate, the Market
+/// and Forge light the torches, and the Keep displays the latest banner.
+struct TownBackdrop: View {
+    let kingdom: Kingdom
+    static let floorFraction: CGFloat = 0.735
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            let floor = size.height * Self.floorFraction
+            let width = min(size.width * 0.13, size.height * 0.27)
+            let height = width * 4 / 3
+            HStack(spacing: 0) {
+                gate(.bridge, litBy: .market, width: width, height: height)
+                Spacer(minLength: 0)
+                gate(.ferry, litBy: .forge, width: width, height: height)
+            }
+            .padding(.horizontal, proxy.size.width * 0.045)
+            .frame(width: proxy.size.width, height: height)
+            .position(x: size.width / 2, y: floor - height / 2)
+            Rectangle().fill(MarchStyle.iron)
+                .overlay(alignment: .top) {
+                    Rectangle().fill(MarchStyle.dim.opacity(0.48)).frame(height: 3)
+                }
+                .frame(height: size.height - floor)
+                .position(x: size.width / 2, y: (floor + size.height) / 2)
+                .ignoresSafeArea(edges: [.bottom, .horizontal])
+        }
+        .background {
+            GeometryReader { proxy in
+                ZStack {
+                    MarchStyle.iron
+                    ForEach(["sky", "parallax_far", "parallax_mid", "parallax_near"], id: \.self) { layer in
+                        if let image = TownPixels.image(layer, crop: nil) {
+                            Image(uiImage: image).resizable().interpolation(.none)
+                                .scaledToFill()
+                                .frame(width: proxy.size.width, height: proxy.size.height)
+                        }
+                    }
+                }
+                .clipped()
+            }
+            .ignoresSafeArea()
+        }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+
+    private func gate(_ crossing: Project, litBy workshop: Project, width: CGFloat, height: CGFloat) -> some View {
+        ZStack {
+            if kingdom.projects.contains(crossing) {
+                TownSprite(name: "castle", crop: CGRect(x: 96, y: 32, width: 96, height: 128))
+                    .frame(width: width, height: height).opacity(0.62)
+                if kingdom.projects.contains(.keep) {
+                    CharterBanner(banner: kingdom.latestBanner, width: width * 1.4)
+                        .offset(y: -height * 0.29)
+                }
+                if kingdom.projects.contains(workshop) {
+                    TownSprite(name: "torch")
+                        .frame(width: width * 0.16, height: height * 0.38)
+                        .offset(x: width * (crossing == .bridge ? 0.5 : -0.5), y: height * 0.21)
+                }
+            }
+        }
+        .frame(width: width, height: height)
     }
 }
 
@@ -252,14 +321,41 @@ struct GatePanorama: View {
 struct KnightPreview: View {
     let outfit: Outfit
     let rank: Int
+    var featured: Cosmetic?
+    var onStage = false
+    var still = false
+    @State private var start = Date()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    // Start on the chosen piece's most legible frame. Show the landing
+    // at its widest, the mantle behind an idle knight, or the high swing.
+    private var firstTick: Int {
+        if onStage { return 0 }
+        let item = featured ?? outfit.blade ?? outfit.mantle ?? outfit.steps
+        switch item?.slot {
+        case .steps: return 62
+        case .mantle: return 120
+        case .blade: return KnightAppearance.previewStrike
+        case nil: return 0
+        }
+    }
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion)) { time in
-            let tick = Int(time.date.timeIntervalSinceReferenceDate / GameSession.tickDuration)
-            KnightPortrait(appearance: .preview(tick: tick, outfit: outfit, rank: rank, reduced: reduceMotion))
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || still)) { time in
+            let elapsed = max(0, time.date.timeIntervalSince(start) - (onStage ? 0 : 0.75))
+            let tick = firstTick + (still || reduceMotion ? 0 : Int(elapsed / GameSession.tickDuration))
+            let pose = KnightAppearance.preview(tick: onStage ? tick : tick % KnightAppearance.previewHalfCycle,
+                                                outfit: outfit, rank: rank,
+                                                reduced: reduceMotion && !onStage && featured == nil)
+            // A compact card needs room for the blade in front of the knight.
+            // On the wider stage anchor both facings at the same foot position.
+            KnightPortrait(appearance: pose)
+                .offset(x: onStage ? 74 - KnightPortrait.footX(pose.actor.facing) : 0)
         }
         .frame(width: 148, height: 104)
+        .frame(width: onStage ? 186 : 148, height: onStage ? KnightPortrait.baseline : 104, alignment: .top)
+        .onChange(of: outfit) { _, _ in start = Date() }
+        .onChange(of: featured) { _, _ in start = Date() }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Knight preview")
         .accessibilityValue(CosmeticSlot.allCases.compactMap { outfit[$0]?.title }.joined(separator: ", "))

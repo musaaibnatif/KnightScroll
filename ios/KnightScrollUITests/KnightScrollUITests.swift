@@ -7,10 +7,10 @@ final class KnightScrollUITests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
     }
 
-    func testSimpleFirstRun() {
-        let app = launch(simple: true)
+    func testSimpleFirstRun() throws {
+        let app = launch(["-ui-test-stage"], simple: true)
         XCTAssertTrue(app.buttons["play"].waitForExistence(timeout: 5))
-        attachScreenshot("First visit — Play", app: app)
+        try checkStage(attachScreenshot("First visit — Play", app: app))
         app.buttons["play"].tap()
 
         let hud = app.descendants(matching: .any)
@@ -62,10 +62,68 @@ final class KnightScrollUITests: XCTestCase {
         attachScreenshot("First fire — automatic recovery", app: app)
     }
 
-    func testSimpleResultsAndBuilding() {
+    func testHeldHitSurvivesAutomaticWatchfire() {
+        // The fixture waits one step before the fire until the first touch.
+        // Only a new swing *after* recovery can set the probe. The first hit
+        // and the button's highlighted state are insufficient evidence.
+        let app = launch(["-ui-test-watchfire", "-ui-test-hold"], simple: true)
+        app.buttons["play"].tap()
+        let hit = app.buttons["control-hit"]
+        XCTAssertTrue(hit.waitForExistence(timeout: 4))
+        hit.press(forDuration: 2.5)
+        XCTAssertEqual(app.buttons["pause"].value as? String, "Repeated",
+                       "Repeated swings must continue across the fire without a new touch.")
+        XCTAssertFalse(app.buttons["fire-heal"].exists)
+        XCTAssertFalse(hit.isSelected)
+    }
+
+    func testHeldHitDoesNotSilenceJumpLesson() {
+        let app = launch(simple: true)
+        app.buttons["play"].tap()
+        let march = app.descendants(matching: .any)["hud-march"].firstMatch
+        let hit = app.buttons["control-hit"]
+        let jump = app.buttons["control-jump"]
+        XCTAssertTrue(hit.waitForExistence(timeout: 4))
+        waitForMeters(march, in: 5...9)
+        hit.tap()
+        waitForMeters(march, in: 15...18)
+        // The prompt should appear after three seconds at the cart even
+        // when the player keeps holding the wrong button.
+        hit.press(forDuration: 5)
+        XCTAssertEqual(jump.value as? String, "Tap to jump")
+        XCTAssertFalse(jump.isSelected, "A demonstration is not a physical press.")
+        XCTAssertEqual(app.descendants(matching: .any)["hud-vitality"].firstMatch.value as? String, "100 / 100")
+    }
+
+    func testRunnerBuffAndSettings() {
+        let app = launch(["-ui-test-supplies"], simple: true)
+        app.buttons["settings"].tap()
+        let done = app.buttons["settings-done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 4))
+        XCTAssertTrue(done.isHittable)
+        let highRefresh = app.switches["game-high-refresh"].firstMatch
+        if highRefresh.exists {
+            XCTAssertEqual(highRefresh.value as? String, "0", "A fresh install starts at 60 FPS")
+            highRefresh.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+            XCTAssertEqual(highRefresh.value as? String, "1")
+        }
+        attachScreenshot("Settings — Auto-run", app: app)
+        done.tap()
+        app.buttons["play"].tap()
+        let hud = app.descendants(matching: .any)
+        let speed = hud["hud-buff-speed"].firstMatch
+        XCTAssertTrue(speed.waitForExistence(timeout: 4))
+        XCTAssertEqual(speed.label, "Speed")
+        XCTAssertFalse(speed.frame.intersects(hud["hud-march"].firstMatch.frame))
+        XCTAssertFalse(speed.frame.intersects(app.buttons["pause"].frame))
+        attachScreenshot("Auto-run — active Speed", app: app)
+    }
+
+    func testSimpleResultsAndBuilding() throws {
         // A ready ad fixture makes an accidental offer immediately observable
         // without contacting the network.
-        let app = launch(["-ui-test-result", "-ui-test-reward-success"], simple: true, disableAds: false)
+        let app = launch(["-ui-test-result", "-ui-test-reward-success", "-ui-test-stage"],
+                         simple: true, disableAds: false)
         XCTAssertTrue(app.buttons["play"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["reward-supplies"].exists)
         app.buttons["play"].tap()
@@ -74,7 +132,9 @@ final class KnightScrollUITests: XCTestCase {
         XCTAssertTrue(again.isHittable)
         XCTAssertFalse(app.buttons["new-march"].exists)
         XCTAssertFalse(app.buttons["reward-revive"].exists)
-        attachScreenshot("Homecoming — Again", app: app)
+        XCTAssertEqual(app.descendants(matching: .any)["result-supplies"].firstMatch.label, "Earned 2 supplies")
+        XCTAssertFalse(app.descendants(matching: .any)["result-seals"].firstMatch.exists)
+        try checkStage(attachScreenshot("Homecoming — Again", app: app))
         app.buttons["kingdom"].tap()
         let build = app.buttons["build-bridge"]
         XCTAssertTrue(build.waitForExistence(timeout: 4))
@@ -91,6 +151,32 @@ final class KnightScrollUITests: XCTestCase {
         XCTAssertTrue(app.buttons["crossing-street"].isHittable)
         bridge.tap()
         XCTAssertTrue(app.buttons["control-jump"].waitForExistence(timeout: 4))
+    }
+
+    func testResultKeepsBothEarningsAfterSpendingInTown() {
+        let app = launch(["-ui-test-result", "-ui-test-receipt"], simple: true)
+        let elements = app.descendants(matching: .any)
+        func checkReceipt() {
+            XCTAssertTrue(app.buttons["again"].waitForExistence(timeout: 5))
+            XCTAssertEqual(elements["result-supplies"].firstMatch.label, "Earned 5 supplies")
+            XCTAssertEqual(elements["result-seals"].firstMatch.label, "Earned 1 seal")
+        }
+        app.buttons["play"].tap()
+        checkReceipt()
+        app.buttons["kingdom"].tap()
+        app.buttons["build-bridge"].tap()
+        XCTAssertEqual(elements["kingdom-wallet"].firstMatch.label, "3 supplies")
+        app.buttons["town-looks"].tap()
+        XCTAssertEqual(elements["seal-balance"].firstMatch.label, "1 seal")
+        app.buttons["open-seal"].tap()
+        app.buttons["seal-choice-0"].tap()
+        app.buttons["claim-seal"].tap()
+        XCTAssertTrue(app.staticTexts["seal-reward"].waitForExistence(timeout: 4))
+        app.buttons["seal-done"].tap()
+        XCTAssertEqual(app.buttons["town-looks"].label, "Looks")
+        app.buttons["kingdom-back"].tap()
+        checkReceipt()
+        attachScreenshot("Homecoming — earnings after spending in Town", app: app)
     }
 
     func testSimpleCrossing() {
@@ -111,7 +197,14 @@ final class KnightScrollUITests: XCTestCase {
         app.buttons["resume"].tap()
         XCTAssertTrue(ferry.waitForExistence(timeout: 4))
         XCTAssertEqual(march.value as? String, stopped)
-        ferry.tap()
+        // Tap the sail itself, independently of the overlay's frame. At this
+        // fixed fork the camera starts 10 units before the post with a 15%
+        // lead. The 92-unit sail sits 258 units left of the post, centered
+        // at world y = -2. The camera is at y = 149 in a 560-unit viewport.
+        let window = app.windows.firstMatch
+        let size = window.frame.size
+        let sail = CGVector(dx: 0.35 - 248 * size.height / (560 * size.width), dy: 431.0 / 560.0)
+        window.coordinate(withNormalizedOffset: sail).tap()
         XCTAssertTrue(app.buttons["control-hit"].waitForExistence(timeout: 4))
         XCTAssertFalse(ferry.exists)
         attachScreenshot("Crossing — aboard the ferry", app: app)
@@ -176,15 +269,55 @@ final class KnightScrollUITests: XCTestCase {
         try checkAlignment(capture, width: alignment.windows.firstMatch.frame.width)
     }
 
-    /// Compare both poses in the fixed sheet, including the tinted mantle behind the knight.
-    /// Use the long pixel axis because Simulator captures can have a portrait EXIF orientation.
-    private func checkAlignment(_ capture: XCUIScreenshot, width: CGFloat) throws {
+    private func screenshotContext(_ capture: XCUIScreenshot) throws -> CGContext {
         let image = try XCTUnwrap(capture.image.cgImage)
         let w = image.width, h = image.height
         let context = try XCTUnwrap(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8,
             bytesPerRow: w * 4, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)),
             bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue))
         context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return context
+    }
+
+    /// Inspect actual rendered pixels on the stationary pose, independently
+    /// of the SwiftUI frame. A transparent image margin used to lift the boots.
+    private func checkStage(_ capture: XCUIScreenshot) throws {
+        let context = try screenshotContext(capture)
+        defer { withExtendedLifetime(context) {} }
+        let w = context.width, h = context.height
+        let width = max(w, h), height = min(w, h)
+        let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+        func matches(_ x: Int, _ y: Int, _ r: Int, _ g: Int, _ b: Int) -> Bool {
+            let offset = (w > h ? (y * w + x) : (x * w + y)) * 4
+            return abs(Int(bytes[offset]) - r) <= 4 && abs(Int(bytes[offset + 1]) - g) <= 4 &&
+                   abs(Int(bytes[offset + 2]) - b) <= 4
+        }
+        // Locate the continuous platform trim from either screenshot orientation.
+        let trim = (0..<height).filter { y in
+            matches(width / 4, y, 104, 93, 78) && matches(3 * width / 4, y, 104, 93, 78)
+        }
+        let edge = try XCTUnwrap(trim.min { abs($0 - height / 2) < abs($1 - height / 2) },
+                                 "Missing platform trim")
+        let inward = edge < height / 2 ? 1 : -1
+        let center = width / 2
+        let region = (center - width / 20)...(center + width / 20)
+        for offset in -4...8 {
+            let y = edge + inward * offset
+            guard (0..<height).contains(y) else { continue }
+            let ink = region.filter { matches($0, y, 26, 14, 19) }
+            guard let left = ink.first, let right = ink.last, right - left > width / 50 else { continue }
+            XCTAssertLessThanOrEqual(abs(offset - 1), 3, "Boots must rest on the platform")
+            XCTAssertLessThanOrEqual(abs((left + right) / 2 - center), width / 100, "Knight is off-center")
+            return
+        }
+        XCTFail("No boot outline at the platform edge")
+    }
+
+    /// Compare both poses in the fixed sheet, including the tinted mantle behind the knight.
+    /// Use the long pixel axis because Simulator captures can have a portrait EXIF orientation.
+    private func checkAlignment(_ capture: XCUIScreenshot, width: CGFloat) throws {
+        let context = try screenshotContext(capture)
+        let w = context.width, h = context.height
         let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
         let center = max(w, h) / 2
         let scale = Int((CGFloat(max(w, h)) / max(1, width)).rounded())
@@ -438,13 +571,16 @@ final class KnightScrollUITests: XCTestCase {
         return app
     }
 
-    private func attachScreenshot(_ name: String, app: XCUIApplication) {
+    @discardableResult
+    private func attachScreenshot(_ name: String, app: XCUIApplication) -> XCUIScreenshot {
         let window = app.windows.firstMatch.frame
         XCTAssertGreaterThan(window.width, window.height, "The game should occupy a landscape window")
-        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        let capture = XCUIScreen.main.screenshot()
+        let image = XCTAttachment(screenshot: capture)
         image.name = name
         image.lifetime = .keepAlways
         add(image)
+        return capture
     }
 
     func testPlaytestSettingsAreReachable() {

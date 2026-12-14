@@ -240,6 +240,9 @@ final class GreywatchTests: XCTestCase {
             XCTAssertEqual(Kingdom.load(from: defaults), town)
             defaults.set(Data(raw.prefix(20)), forKey: Kingdom.saveKey)
             XCTAssertEqual(Kingdom.load(from: defaults), town)
+            XCTAssertEqual(defaults.data(forKey: Kingdom.saveKey), raw)
+            // Corrupt the repaired primary again to exercise missing recovery.
+            defaults.set(Data(raw.prefix(20)), forKey: Kingdom.saveKey)
             defaults.removeObject(forKey: Kingdom.recoveryKey)
             XCTAssertEqual(Kingdom.load(from: defaults), Kingdom())
             XCTAssertEqual(defaults.integer(forKey: "march.bestValor.v1"), 88)

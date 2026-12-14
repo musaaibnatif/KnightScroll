@@ -11,23 +11,23 @@ struct SimpleLanding: View {
     private var isTitle: Bool { game.phase == .title }
     private var isDrill: Bool { game.phase == .practiceResult }
     private var hasTown: Bool { game.kingdom.crewRescued || !isTitle }
+    private var freezeStage: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("-ui-test-stage")
+        #else
+        return false
+        #endif
+    }
 
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
-            let floor = size.height * 0.735
+            let floor = size.height * TownBackdrop.floorFraction
             let unit = min(1.6, size.height / 395)
             ZStack {
-                backdrop
-                Rectangle().fill(MarchStyle.iron)
-                    .overlay(alignment: .top) {
-                        Rectangle().fill(MarchStyle.dim.opacity(0.48)).frame(height: 3)
-                    }
-                    .frame(height: size.height - floor)
-                    .position(x: size.width / 2, y: (floor + size.height) / 2)
-                    .ignoresSafeArea(edges: [.bottom, .horizontal])
+                TownBackdrop(kingdom: game.kingdom)
                 heading
-                    .frame(width: size.width * 0.73)
+                    .frame(width: size.width * 0.73, height: size.height * 0.36)
                     .position(x: size.width * 0.5, y: size.height * 0.21)
                 foregroundActors(unit: unit, width: size.width, floor: floor)
                 actions(unit: unit)
@@ -50,24 +50,6 @@ struct SimpleLanding: View {
         }
     }
 
-    private var backdrop: some View {
-        GeometryReader { proxy in
-            ZStack {
-                MarchStyle.iron
-                ForEach(["sky", "parallax_far", "parallax_mid", "parallax_near"], id: \.self) { layer in
-                    if let image = TownPixels.image(layer, crop: nil) {
-                        Image(uiImage: image).resizable().interpolation(.none)
-                            .scaledToFill()
-                            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .center)
-                    }
-                }
-            }
-            .clipped()
-        }
-        .ignoresSafeArea()
-        .accessibilityHidden(true)
-    }
-
     @ViewBuilder private var heading: some View {
         VStack(spacing: 7) {
             if isDrill {
@@ -78,44 +60,51 @@ struct SimpleLanding: View {
                     .font(MarchStyle.font(52, relativeTo: .largeTitle))
                     .accessibilityAddTraits(.isHeader)
                 if !isTitle {
-                    if game.gainedSeals > 0 {
-                        Label("+\(game.gainedSeals)", systemImage: "seal.fill")
-                            .accessibilityLabel("Earned \(game.gainedSeals) seals")
-                    } else if game.gainedSupplies > 0 {
-                        HStack {
-                            TownSprite(name: "chest_closed").frame(width: 41, height: 32)
-                            Text("+\(game.gainedSupplies)")
+                    HStack(spacing: 20) {
+                        if game.gainedSeals > 0 {
+                            Label("+\(game.gainedSeals)", systemImage: "seal.fill")
+                                .accessibilityLabel(game.gainedSeals == 1 ? "Earned 1 seal" : "Earned \(game.gainedSeals) seals")
+                                .accessibilityIdentifier("result-seals")
                         }
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Earned \(game.gainedSupplies) supplies")
+                        if game.gainedSupplies > 0 {
+                            HStack {
+                                TownSprite(name: "chest_closed").frame(width: 41, height: 32)
+                                Text("+\(game.gainedSupplies)")
+                            }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(game.gainedSupplies == 1 ? "Earned 1 supply" : "Earned \(game.gainedSupplies) supplies")
+                            .accessibilityIdentifier("result-supplies")
+                        }
                     }
                 }
             }
         }
-        .lineLimit(1).minimumScaleFactor(0.5)
+        .lineLimit(1).minimumScaleFactor(0.35)
         .font(MarchStyle.font(25)).foregroundStyle(MarchStyle.bright)
         .shadow(color: MarchStyle.void, radius: 1, y: 4)
     }
 
     private func foregroundActors(unit: CGFloat, width: CGFloat, floor: CGFloat) -> some View {
         HStack(alignment: .bottom, spacing: 0) {
-            if game.kingdom.crewRescued {
-                ResidentSprite(project: .bridge)
-            } else {
-                TownSprite(name: "torch").frame(width: 26, height: 82)
-            }
+            stageCompanion(.bridge)
             KnightPreview(outfit: game.showEffects ? game.kingdom.equipped : Outfit(),
-                          rank: game.kingdom.moonsteelRank)
-            if game.kingdom.crewRescued {
-                ResidentSprite(project: .ferry)
-            } else {
-                TownSprite(name: "torch").frame(width: 26, height: 82)
-            }
+                          rank: game.kingdom.moonsteelRank, onStage: true, still: freezeStage)
+            stageCompanion(.ferry)
         }
         .frame(height: 104, alignment: .bottom)
         .scaleEffect(unit * 1.13, anchor: .bottom)
         .position(x: width / 2, y: floor - 52)
         .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private func stageCompanion(_ project: Project) -> some View {
+        if game.kingdom.crewRescued {
+            ResidentSprite(project: project)
+        } else {
+            // Skip the transparent final row so the torch base sits on the ground.
+            TownSprite(name: "torch", crop: CGRect(x: 0, y: 0, width: 13, height: 40))
+                .frame(width: 26, height: 80)
+        }
     }
 
     private func actions(unit: CGFloat) -> some View {
@@ -136,7 +125,9 @@ struct SimpleLanding: View {
                         VStack(spacing: 2) {
                             ProjectIcon(project: .keep, built: true, size: 30)
                             Text("Town").font(MarchStyle.font(13))
+                                .lineLimit(1).minimumScaleFactor(0.6)
                         }
+                        .frame(maxWidth: 84, maxHeight: 66)
                         .overlay(alignment: .topTrailing) {
                             if game.kingdom.seals > 0 {
                                 Image(systemName: "gift.fill").foregroundStyle(MarchStyle.bright)
@@ -200,25 +191,39 @@ struct SimpleSettings: View {
     @ObservedObject var game: GameCoordinator
     let dismiss: () -> Void
 
+    private var controls: some View {
+        VStack(spacing: 2) {
+            if game.canSwitchControls {
+                Toggle("Auto-run", isOn: Binding(get: { game.simpleControls }, set: { game.setSimpleControls($0) }))
+                    .frame(minHeight: 44).accessibilityIdentifier("simple-controls")
+            }
+            Toggle("Sounds", isOn: $game.soundEnabled)
+                .frame(minHeight: 44).accessibilityIdentifier("game-sounds")
+            Toggle("Haptics", isOn: $game.hapticsEnabled)
+                .frame(minHeight: 44).accessibilityIdentifier("game-haptics")
+            Toggle("Knight effects", isOn: $game.showEffects)
+                .frame(minHeight: 44).accessibilityIdentifier("game-effects")
+            if game.supportsHighRefresh {
+                Toggle("120 FPS", isOn: $game.highRefreshEnabled)
+                    .frame(minHeight: 44).accessibilityIdentifier("game-high-refresh")
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.vertical, 10).padding(.horizontal, 22)
+    }
+
     var body: some View {
         VStack(spacing: 7) {
-            VStack(spacing: 2) {
-                if game.canSwitchControls {
-                    Toggle("Auto-run", isOn: Binding(get: { game.simpleControls }, set: { game.setSimpleControls($0) }))
-                        .frame(minHeight: 44).accessibilityIdentifier("simple-controls")
-                }
-                Toggle("Sounds", isOn: $game.soundEnabled)
-                    .frame(minHeight: 44).accessibilityIdentifier("game-sounds")
-                Toggle("Haptics", isOn: $game.hapticsEnabled)
-                    .frame(minHeight: 44).accessibilityIdentifier("game-haptics")
-                Toggle("Knight effects", isOn: $game.showEffects)
-                    .frame(minHeight: 44).accessibilityIdentifier("game-effects")
+            ViewThatFits(in: .vertical) {
+                controls.fixedSize(horizontal: false, vertical: true)
+                ScrollView { controls }
             }
-            .padding(.vertical, 10).padding(.horizontal, 22)
             .frame(maxWidth: 360)
             .background { MarchPanel() }
             Button("Done", action: dismiss).buttonStyle(MenuAction(prominent: true))
                 .accessibilityIdentifier("settings-done")
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .padding(.vertical, 8)
     }
 }

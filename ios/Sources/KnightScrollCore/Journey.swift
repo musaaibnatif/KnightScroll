@@ -241,7 +241,7 @@ extension GameSession {
         if let opponent = plan.opponent { return "Practice / " + opponent.title }
         if plan.practice { return "Forge / " + (plan.reserved?.title ?? "Captain") }
         let district = plan.district(at: journey.districtIndex)
-        return "\(district.title)  ·  Fire \(journey.nextFireMeters)m"
+        return "\(district.title)  /  Fire \(journey.nextFireMeters)m"
     }
 
     public var routeDetail: String {

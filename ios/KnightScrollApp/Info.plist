@@ -223,6 +223,8 @@
             <string>3qcr597p9d.skadnetwork</string>
         </dict>
     </array>
+    <key>CADisableMinimumFrameDurationOnPhone</key>
+    <true/>
     <key>UIAppFonts</key>
     <array>
         <string>GameAssets/Broken Console Bold.ttf</string>

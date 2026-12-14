@@ -60,7 +60,7 @@ struct GreywatchView: View {
         let supplies = game.kingdom.supplies
         let seals = game.kingdom.seals
         let stock = supplies == 1 ? "1 supply" : "\(supplies) supplies"
-        return stock + "  ·  " + (seals == 1 ? "1 seal" : "\(seals) seals")
+        return stock + "  /  " + (seals == 1 ? "1 seal" : "\(seals) seals")
     }
 
     var body: some View {
@@ -117,7 +117,10 @@ struct GreywatchView: View {
         .frame(maxWidth: 820)
         .padding(.horizontal, 12).padding(.vertical, 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(MarchStyle.void.opacity(0.86).ignoresSafeArea())
+        .background {
+            TownBackdrop(kingdom: game.kingdom)
+                .overlay(MarchStyle.void.opacity(0.72).ignoresSafeArea())
+        }
         .font(MarchStyle.font(13))
         .multilineTextAlignment(.center)
         .foregroundStyle(MarchStyle.parchment)
@@ -210,7 +213,7 @@ private struct TownLedger: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .multilineTextAlignment(.leading)
                 if realm.canBuild(project) {
-                    Button("Build · \(project.cost)") {
+                    Button("Build / \(project.cost)") {
                         let chosen = project
                         selection = chosen
                         game.build(chosen)
@@ -284,10 +287,10 @@ private struct TownLedger: View {
 
     private var townGoal: String {
         if realm.projects.count == Project.allCases.count {
-            return "Greywatch restored  ·  \(realm.banners.count) of 6 banners"
+            return "Greywatch restored  /  \(realm.banners.count) of 6 banners"
         }
         if !realm.jobs.contains(.street) && !realm.projects.isEmpty {
-            return "Street job  ·  Hit both street guards with one swing for an extra supply."
+            return "Street job  /  Hit both street guards with one swing for an extra supply."
         }
         if realm.projects.isEmpty { return "Restore the bridge for Speed or the ferry for a Shield. You can build both." }
         return "Bank a supply at the crossing and another at each fire after the first."
@@ -329,7 +332,7 @@ private struct RoadOrders: View {
                     Text(charterBrief).fixedSize(horizontal: false, vertical: true)
                     if let order = game.selectedCharter {
                         let key = Banner(district: game.selectedDistrict, charter: order)
-                        Text("Best \(realm.bestDistance(for: key)) m  ·  \(realm.banners.count) of 6 banners")
+                        Text("Best \(realm.bestDistance(for: key)) m  /  \(realm.banners.count) of 6 banners")
                             .foregroundStyle(MarchStyle.gilt)
                     }
                 }
@@ -478,7 +481,7 @@ private struct ArmoryView: View {
         VStack(spacing: 8) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(spacing: 3) {
-                    KnightPreview(outfit: outfit, rank: realm.moonsteelRank)
+                    KnightPreview(outfit: outfit, rank: realm.moonsteelRank, featured: preview)
                     Text(preview.title).foregroundStyle(MarchStyle.bright)
                     Text(preview.slot.title).gateNote()
                     if realm.owned.contains(preview) {
@@ -504,7 +507,7 @@ private struct ArmoryView: View {
 
                 VStack(spacing: 7) {
                     if let reward = revealed {
-                        Text("Unlocked  ·  " + reward.title)
+                        Text("Unlocked  /  " + reward.title)
                             .foregroundStyle(MarchStyle.bright)
                             .accessibilityIdentifier("seal-reward")
                         Text("Equip the new \(reward.slot.title.lowercased()) effect or keep your current look.").gateNote()
@@ -516,7 +519,7 @@ private struct ArmoryView: View {
                             .buttonStyle(GateKey())
                             .accessibilityIdentifier("keep-cosmetic")
                     } else {
-                        Text("Forge Seals  ·  \(realm.seals)").foregroundStyle(MarchStyle.bright)
+                        Text("Forge Seals  /  \(realm.seals)").foregroundStyle(MarchStyle.bright)
                         if realm.remaining.isEmpty {
                             Text("All effects collected.").gateNote()
                         } else {
@@ -533,7 +536,7 @@ private struct ArmoryView: View {
                                 .disabled(game.freePick && !realm.remaining.contains(preview))
                                 .accessibilityIdentifier("open-seal")
                             }
-                            Text("Remaining  ·  " + realm.remaining.map(\.title).joined(separator: ", ")).gateNote()
+                            Text("Remaining  /  " + realm.remaining.map(\.title).joined(separator: ", ")).gateNote()
                         }
                     }
                     Text(mastery).gateNote()
@@ -592,9 +595,9 @@ private struct ArmoryView: View {
     private var mastery: String {
         switch realm.moonsteelRank {
         case 0: "Light your first watchfire for the blue Moonsteel swing."
-        case 1: "Moonsteel  ·  \(realm.guardBreaks)/3 falling guard breaks with it equipped to add a spark."
-        case 2: "Moonsteel  ·  Defeat a captain with it equipped to earn the echo."
-        default: "Moonsteel mastered  ·  Spark and finishing echo"
+        case 1: "Moonsteel  /  \(realm.guardBreaks)/3 falling guard breaks with it equipped to add a spark."
+        case 2: "Moonsteel  /  Defeat a captain with it equipped to earn the echo."
+        default: "Moonsteel mastered  /  Spark and finishing echo"
         }
     }
 }
@@ -615,7 +618,7 @@ struct WatchfireView: View {
                                     .font(MarchStyle.font(20, relativeTo: .title2))
                                     .foregroundStyle(MarchStyle.bright)
                                     .accessibilityAddTraits(.isHeader)
-                                Text(offer.district.title + (offer.index.isMultiple(of: 3) ? " secured" : "") + "  ·  \(game.run.health) Vitality")
+                                Text(offer.district.title + (offer.index.isMultiple(of: 3) ? " secured" : "") + "  /  \(game.run.health) Vitality")
                                     .gateNote()
                             }
                             .multilineTextAlignment(.leading)
@@ -626,8 +629,8 @@ struct WatchfireView: View {
                                 .accessibilityIdentifier("fire-skip")
                         }
                         if game.newMoonsteel {
-                            Text(game.showEffects ? "Moonsteel equipped  ·  Your next swing glows blue."
-                                                  : "Moonsteel equipped  ·  Effects are off in Settings.")
+                            Text(game.showEffects ? "Moonsteel equipped  /  Your next swing glows blue."
+                                                  : "Moonsteel equipped  /  Effects are off in Settings.")
                                 .foregroundStyle(MarchStyle.bright)
                                 .accessibilityIdentifier("moonsteel-unlocked")
                         }
@@ -656,7 +659,7 @@ struct WatchfireView: View {
 
     @ViewBuilder private func options(_ offer: FireOffer) -> some View {
         if !offer.held.isEmpty {
-            Text("Held  ·  " + offer.held.map(\.title).joined(separator: " + ")).gateNote()
+            Text("Held  /  " + offer.held.map(\.title).joined(separator: " + ")).gateNote()
         }
         HStack(alignment: .top, spacing: 8) {
             ForEach(offer.techniques, id: \.self) { skill in
@@ -685,7 +688,7 @@ struct WatchfireView: View {
                     .accessibilityIdentifier("fire-heal")
             }
             if offer.captainShield {
-                Button("Captain’s Shield  ·  10s") { game.chooseFire(nil, shield: true) }
+                Button("Captain’s Shield  /  10s") { game.chooseFire(nil, shield: true) }
                     .buttonStyle(GateKey())
                     .accessibilityIdentifier("fire-shield")
             }

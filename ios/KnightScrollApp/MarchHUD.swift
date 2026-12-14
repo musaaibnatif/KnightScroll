@@ -20,10 +20,13 @@ struct MarchHUD: View {
             let height = geometry.size.height
             ZStack {
                 VStack(spacing: 0) {
-                    HStack {
+                    HStack(spacing: 5) {
                         VitalityGauge(health: game.run.health, simple: true)
                             .frame(width: min(210, width * 0.21))
                         Spacer(minLength: 0)
+                        ForEach(game.run.buffs, id: \.kind) { buff in
+                            BuffTile(buff: buff, compact: true)
+                        }
                         pauseButton
                     }
                     .overlay {
@@ -32,7 +35,7 @@ struct MarchHUD: View {
                             .foregroundStyle(MarchStyle.parchment)
                             .lineLimit(1).minimumScaleFactor(0.55)
                             .shadow(color: MarchStyle.void, radius: 1, y: 2)
-                            .frame(maxWidth: width * 0.38)
+                            .frame(maxWidth: width * 0.30)
                             .accessibilityLabel("March")
                             .accessibilityValue("\(game.run.meters)m")
                             .accessibilityIdentifier("hud-march")
@@ -57,21 +60,23 @@ struct MarchHUD: View {
         }
     }
 
-    private func crossing(_ option: Crossing, in geometry: GeometryProxy) -> some View {
-        // The scene is full bleed and the HUD uses the safe area. Project from
-        // the frozen post and keep the sail and first beam in their hit areas.
-        let frame = geometry.frame(in: .global)
-        let post = game.scene.crossingPost
-        let scale = game.scene.size.height / 560
-        let width = min(190, max(124, frame.width * 0.22))
-        let height = min(80, max(60, frame.height * 0.16))
-        let x = post.x - frame.minX + (option == .ferry ? -245 : 250) * scale
-        let ground = post.y - frame.minY
-        let reach = min(44, 30 * scale)
-        let upper = option != .street
-        let y = upper ? ground - 55 * scale - height / 2 + reach / 2 : ground + height / 2
-        let half = (height + reach) / 2
-        return Button { game.cross(option) } label: {
+    @ViewBuilder private func crossing(_ option: Crossing, in geometry: GeometryProxy) -> some View {
+        let layout = CrossingLayout(option, post: game.scene.crossingPost,
+                                    scale: game.scene.size.height / 560,
+                                    safeArea: geometry.frame(in: .global))
+        let panel = layout.panel
+        let height = panel.height
+        // Let either the sign or the actual boat/beam select the crossing.
+        // VoiceOver should encounter a single button per route.
+        if let marker = layout.landmark {
+            Color.clear
+                .frame(width: marker.width, height: marker.height)
+                .contentShape(Rectangle())
+                .onTapGesture { game.cross(option) }
+                .accessibilityHidden(true)
+                .position(x: marker.midX, y: marker.midY)
+        }
+        Button { game.cross(option) } label: {
             HStack(spacing: 5) {
                 switch option {
                 case .bridge: ProjectIcon(project: .bridge, built: true, size: height * 0.57)
@@ -85,16 +90,14 @@ struct MarchHUD: View {
             }
             .foregroundStyle(MarchStyle.bright)
             .padding(.horizontal, 9)
-            .frame(width: width, height: height)
+            .frame(width: panel.width, height: height)
             .background { MarchPanel() }
-            .padding(.bottom, upper ? reach : 0)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(option.rawValue.capitalized)
         .accessibilityIdentifier("crossing-" + option.rawValue)
-        .position(x: min(frame.width - width / 2 - 8, max(width / 2 + 8, x)),
-                  y: min(frame.height - half - 3, max(half + 54, y)))
+        .position(x: panel.midX, y: panel.midY)
     }
 
     private var pauseButton: some View {
@@ -114,7 +117,7 @@ struct MarchHUD: View {
         .accessibilityLabel("Pause")
         .accessibilityIdentifier("pause")
         #if DEBUG
-        .modifier(FontProbe())
+        .modifier(HUDProbe(didRepeatSwing: game.scene.didRepeatSwing))
         #endif
     }
 
@@ -233,9 +236,13 @@ struct MarchHUD: View {
 }
 
 #if DEBUG
-private struct FontProbe: ViewModifier {
+private struct HUDProbe: ViewModifier {
+    let didRepeatSwing: Bool
+
     @ViewBuilder func body(content: Content) -> some View {
-        if ProcessInfo.processInfo.arguments.contains("-ui-test-font") {
+        if ProcessInfo.processInfo.arguments.contains("-ui-test-hold") {
+            content.accessibilityValue(didRepeatSwing ? "Repeated" : "Waiting")
+        } else if ProcessInfo.processInfo.arguments.contains("-ui-test-font") {
             content.accessibilityValue(UIFont(name: MarchStyle.fontName, size: 12)?.fontName ?? "unregistered")
         } else {
             content
@@ -297,6 +304,7 @@ private struct Diamond: Shape {
 
 private struct BuffTile: View {
     let buff: BuffDisplay
+    var compact = false
 
     private var accent: Color {
         switch buff.kind {
@@ -309,13 +317,16 @@ private struct BuffTile: View {
     var body: some View {
         VStack(spacing: 0) {
             Image("Hud-" + buff.kind.rawValue).resizable().interpolation(.none)
-                .frame(width: 27, height: 27)
-            Text("\(buff.seconds)s")
-                .font(MarchStyle.font(10, relativeTo: .caption2))
-                .foregroundStyle(MarchStyle.parchment)
-                .padding(.horizontal, 3)
-                .background(MarchStyle.void)
-                .border(MarchStyle.deep)
+                .frame(width: compact ? 22 : 27, height: compact ? 22 : 27)
+            if !compact {
+                Text("\(buff.seconds)s")
+                    .font(MarchStyle.font(10, relativeTo: .caption2))
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .foregroundStyle(MarchStyle.parchment)
+                    .padding(.horizontal, 3)
+                    .background(MarchStyle.void)
+                    .border(MarchStyle.deep)
+            }
             GeometryReader { geometry in
                 Rectangle().fill(accent)
                     .frame(width: geometry.size.width * CGFloat(buff.fillSteps) / 48)
@@ -323,7 +334,7 @@ private struct BuffTile: View {
             .frame(height: 2).padding(.horizontal, 4)
         }
         .padding(.vertical, 4)
-        .frame(width: 47)
+        .frame(width: compact ? 32 : 47)
         .background { Image("BuffSlot").resizable().interpolation(.none) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(buff.kind.rawValue.capitalized)
