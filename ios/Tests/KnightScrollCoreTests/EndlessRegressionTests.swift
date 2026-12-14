@@ -1,3 +1,4 @@
+import Dispatch
 import Foundation
 import XCTest
 @testable import KnightScrollCore
@@ -102,9 +103,14 @@ final class EndlessRegressionTests: XCTestCase {
         var peakLoot = 0
         var peakKills = 0
         var crossings: Set<Crossing> = []
+        let measureTicks = ProcessInfo.processInfo.environment["MEASURE_MARCH"] == "1"
+        var costs: [UInt64] = []
+        if measureTicks { costs.reserveCapacity(ticks) }
         for _ in 0..<ticks {
             let lane: Crossing = [.ferry, .bridge, .street][game.journey.districtIndex % 3]
+            let start = measureTicks ? DispatchTime.now().uptimeNanoseconds : 0
             advance(&game, choosing: lane)
+            if measureTicks { costs.append(DispatchTime.now().uptimeNanoseconds - start) }
             if let path = game.road.crossing { crossings.insert(path) }
             if let flame = game.fire {
                 fires += 1
@@ -122,11 +128,43 @@ final class EndlessRegressionTests: XCTestCase {
         let meters = Int(game.distance / GameSession.pointsPerMeter)
         print("March \(game.tick) ticks, \(meters) m, \(fires) fires, " +
               "peaks \(peakEnemies) enemies, \(peakLoot) loot, \(peakKills) tracked kills")
+        if measureTicks {
+            costs.sort()
+            print("Core tick nanoseconds p50=\(costs[ticks/2]) p95=\(costs[ticks*95/100]) " +
+                  "p99=\(costs[ticks*99/100]) max=\(costs[ticks-1])")
+        }
         XCTAssertEqual(game.tick, ticks)
         XCTAssertGreaterThanOrEqual(fires, 60)
         XCTAssertEqual(crossings, [.ferry, .bridge, .street])
         XCTAssertLessThanOrEqual(peakEnemies, 12)
         XCTAssertLessThanOrEqual(peakLoot, 12)
         XCTAssertLessThanOrEqual(peakKills, RoadState.sectionsPerDistrict * 3)
+    }
+
+    func testTwentyFreshStartsResetTransientStateAndReplayTheOpening() throws {
+        let art = try frames()
+        let plan = RoadPlan(kingdom: restoredTown(), opening: .spell, simpleControls: true)
+        var game = GameSession(seed: 12, frames: art, plan: plan)
+        var first: GameSession?
+        for _ in 0..<20 {
+            game = GameSession(seed: 12, frames: art, plan: plan)
+            XCTAssertEqual(game.tick, 0)
+            XCTAssertEqual(game.player.health, 100)
+            XCTAssertNil(game.fire)
+            XCTAssertTrue(game.techniques.isEmpty)
+            XCTAssertTrue(game.buffTicks.isEmpty)
+            XCTAssertEqual(game.journey.fires, 0)
+            XCTAssertFalse(game.road.onFerry)
+            for _ in 0..<1800 { advance(&game, choosing: .ferry) }
+            if let first {
+                XCTAssertEqual(first.player, game.player)
+                XCTAssertEqual(first.enemies, game.enemies)
+                XCTAssertEqual(first.journey, game.journey)
+                XCTAssertEqual(first.score, game.score)
+            } else {
+                XCTAssertEqual(game.road.crossing, .ferry)
+                first = game
+            }
+        }
     }
 }

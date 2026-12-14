@@ -13,9 +13,10 @@ final class KnightEffects {
     // moves between ticks. The mantle and burst remain attached to its pose.
     private var marks: [(node: SKSpriteNode, position: CGPoint)] = []
 
-    func alignMarks(to origin: CGPoint) {
+    func alignMarks(to origin: CGPoint, deckOffset: CGFloat) {
         for mark in marks {
-            mark.node.position = CGPoint(x: mark.position.x - origin.x, y: mark.position.y - origin.y)
+            let dx = mark.node === nodes[KnightAppearance.Layer.landing.rawValue] ? deckOffset : 0
+            mark.node.position = CGPoint(x: mark.position.x + dx - origin.x, y: mark.position.y - origin.y)
         }
     }
 

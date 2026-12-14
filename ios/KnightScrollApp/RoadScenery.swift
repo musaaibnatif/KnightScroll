@@ -14,8 +14,12 @@ final class RoadScenery {
     private var boat: SKNode?
     private var motion = MotionTrack()
 
-    func presentBoat(at fraction: Double) {
-        boat?.position = motion.sample(fraction)
+    /// Offset from the simulated deck for effects anchored to its planks.
+    @discardableResult
+    func presentBoat(at fraction: Double) -> CGFloat {
+        guard let boat, let current = motion.current else { return 0 }
+        boat.position = motion.sample(fraction)
+        return boat.position.x - current.x
     }
     private var sail: SKSpriteNode?
 

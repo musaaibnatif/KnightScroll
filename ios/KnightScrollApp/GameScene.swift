@@ -2,6 +2,11 @@ import KnightScrollCore
 import SpriteKit
 import UIKit
 import AVFAudio
+import os.signpost
+
+/// Opt in from the Profile scheme. Signposts contain no player or save data.
+private let roadLog: OSLog = ProcessInfo.processInfo.arguments.contains("-profile-road")
+    ? OSLog(subsystem: "com.knightscroll.game", category: .pointsOfInterest) : .disabled
 
 struct RunStatus: Equatable {
     let fire: FireOffer?
@@ -161,6 +166,8 @@ final class GameScene: SKScene {
 
     @discardableResult
     func start(seed: UInt64, order: EncounterOrder, withShield: Bool = false, plan: RoadPlan? = nil) -> Bool {
+        os_signpost(.begin, log: roadLog, name: "Prepare march")
+        defer { os_signpost(.end, log: roadLog, name: "Prepare march") }
         session = GameSession(seed: seed, order: order, frames: art.frames, plan: plan)
         guidance = RunnerGuidance()
         #if DEBUG
@@ -242,10 +249,17 @@ final class GameScene: SKScene {
         movement = min(1, max(-1, direction))
     }
 
-    func jump() { if playing && session.crossingOptions.isEmpty { jumpPressed = true } }
+    func jump() {
+        guard playing, session.crossingOptions.isEmpty else { return }
+        os_signpost(.event, log: roadLog, name: "Jump pressed")
+        jumpPressed = true
+    }
     func setStrike(_ held: Bool) {
         guard session.crossingOptions.isEmpty else { return }
-        if playing && held && !strikeHeld { strikeBuffer = session.plan == nil ? 1 : 6 }
+        if playing && held && !strikeHeld {
+            os_signpost(.event, log: roadLog, name: "Hit pressed")
+            strikeBuffer = session.plan == nil ? 1 : 6
+        }
         strikeHeld = playing && held
     }
 
@@ -266,6 +280,8 @@ final class GameScene: SKScene {
         }
         #endif
         guard session.crossingOptions.isEmpty else { return }
+        os_signpost(.begin, log: roadLog, name: "Road update")
+        defer { os_signpost(.end, log: roadLog, name: "Road update") }
         let steps = clock.steps(at: currentTime)
         guard steps > 0 else {
             if samplingMotion { presentMotion(at: interpolate ? clock.fraction : 1) }
@@ -295,6 +311,10 @@ final class GameScene: SKScene {
             frameCamera()
             wardrobe.record(session, wasGrounded: wasGrounded)
             let beganSwing = session.player.action == .windup && oldAction != .windup
+            if beganSwing { os_signpost(.event, log: roadLog, name: "Swing started") }
+            if input.jump && (wasGrounded && !session.player.grounded || session.events.contains(.battle(.airJump, targetID: session.player.id))) {
+                os_signpost(.event, log: roadLog, name: "Jump started")
+            }
             #if DEBUG
             if holdFixture && beganSwing && session.journey.fires > 0 && session.fire == nil {
                 didRepeatSwing = true
@@ -352,10 +372,10 @@ final class GameScene: SKScene {
 
     private func presentMotion(at fraction: Double) {
         presentCamera(at: fraction)
-        landmarks.presentBoat(at: fraction)
+        let deckOffset = landmarks.presentBoat(at: fraction)
         for fighter in fighterNodes.values { fighter.present(at: fraction) }
         if let player = fighterNodes[session.player.id] {
-            wardrobe.alignMarks(to: player.root.position)
+            wardrobe.alignMarks(to: player.root.position, deckOffset: session.road.onFerry ? deckOffset : 0)
         }
         if !pickupNodes.isEmpty {
             let bob = UIAccessibility.isReduceMotionEnabled ? 0 : sin((Double(session.tick) - 1 + fraction) / 15) * 6
@@ -610,6 +630,8 @@ final class GameArt {
     private var textures: [String: SKTexture] = [:]
 
     init() {
+        os_signpost(.begin, log: roadLog, name: "Load game art")
+        defer { os_signpost(.end, log: roadLog, name: "Load game art") }
         guard let directory = Bundle.main.resourceURL?.appendingPathComponent("GameAssets", isDirectory: true),
               let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else {
             frames = .fallback
@@ -691,8 +713,9 @@ private final class ChestNode {
     private let closed: SKSpriteNode
     private let open: SKSpriteNode
     private let lock = outlinedLabel("GUARDED", size: 13, color: 0xffdc82)
-    private static let lockTexture = UIImage(systemName: "lock.fill")?
-        .withTintColor(UIColor(hex: 0xffdc82), renderingMode: .alwaysOriginal)
+    private static let lockTexture: SKTexture? = UIImage(systemName: "lock.fill").map { symbol in
+        SKTexture(image: symbol.withTintColor(UIColor(hex: 0xffdc82), renderingMode: .alwaysOriginal))
+    }
     private let lockBadge = SKSpriteNode(color: UIColor(hex: 0x18161e), size: CGSize(width: 30, height: 32))
 
     init(art: GameArt) {
@@ -705,8 +728,8 @@ private final class ChestNode {
         }
         lock.position.y = 47
         root.addChild(lock)
-        if let image = Self.lockTexture {
-            let icon = SKSpriteNode(texture: SKTexture(image: image))
+        if let texture = Self.lockTexture {
+            let icon = SKSpriteNode(texture: texture)
             icon.size = CGSize(width: 17, height: 22)
             icon.zPosition = 1
             lockBadge.addChild(icon)

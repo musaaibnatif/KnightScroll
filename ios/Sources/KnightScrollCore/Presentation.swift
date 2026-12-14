@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// Rendering can run faster than combat. Samples never advance the simulation or
 /// blend sprite cells. Discontinuities (respawns, boarding, scene changes) snap.

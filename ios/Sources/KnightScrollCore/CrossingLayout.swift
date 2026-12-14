@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// SpriteKit projects the frozen post into the full view. All returned frames
 /// are local to the HUD, whose origin can differ on either landscape side.

@@ -446,7 +446,7 @@ struct CreaturePortrait: View {
                 TownSprite(name: "fire-skull",
                            crop: CGRect(x: (tick % 8) * 96, y: 0, width: 96, height: 112))
             case .mage:
-                TownSprite(name: "wizard", crop: CGRect(x: (tick % 11) * 81, y: 0, width: 81, height: 66))
+                TownSprite(name: "wizard", crop: CGRect(x: (tick % 5) * 81, y: 0, width: 81, height: 66))
             default:
                 EmptyView()
             }
