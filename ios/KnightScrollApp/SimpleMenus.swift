@@ -26,6 +26,17 @@ struct SimpleLanding: View {
             let unit = min(1.6, size.height / 395)
             ZStack {
                 TownBackdrop(kingdom: game.kingdom)
+                if isTitle && game.bestMeters > 0 {
+                    Label("\(game.bestMeters)m", systemImage: "crown.fill")
+                        .font(MarchStyle.font(15, relativeTo: .caption))
+                        .foregroundStyle(MarchStyle.bright)
+                        .shadow(color: MarchStyle.void, radius: 1, y: 2)
+                        .lineLimit(1).minimumScaleFactor(0.65)
+                        .frame(width: size.width * 0.21, alignment: .leading)
+                        .position(x: 15 + size.width * 0.105, y: 29)
+                        .accessibilityLabel("Best distance, \(game.bestMeters) meters")
+                        .accessibilityIdentifier("best-distance")
+                }
                 heading
                     .frame(width: size.width * 0.73, height: size.height * 0.36)
                     .position(x: size.width * 0.5, y: size.height * 0.21)
@@ -56,11 +67,24 @@ struct SimpleLanding: View {
                 Text(game.run.defeat == nil ? "Nice!" : "Practice")
                     .font(MarchStyle.font(40, relativeTo: .largeTitle))
             } else {
-                Text(isTitle ? "KnightScroll" : "\(game.run.meters)m")
+                HStack(spacing: 9) {
+                    if !isTitle && game.beatDistance {
+                        Image(systemName: "crown.fill")
+                            .font(.system(size: 30, weight: .bold))
+                            .accessibilityLabel("New distance record")
+                            .accessibilityIdentifier("result-best")
+                    }
+                    Text(isTitle ? "KnightScroll" : "\(game.run.meters)m")
+                }
                     .font(MarchStyle.font(52, relativeTo: .largeTitle))
                     .accessibilityAddTraits(.isHeader)
                 if !isTitle {
                     HStack(spacing: 20) {
+                        if game.gainedStars > 0 {
+                            Label("+\(game.gainedStars)", systemImage: "star.fill")
+                                .accessibilityLabel(game.gainedStars == 1 ? "Collected 1 star" : "Collected \(game.gainedStars) stars")
+                                .accessibilityIdentifier("result-stars")
+                        }
                         if game.gainedSeals > 0 {
                             Label("+\(game.gainedSeals)", systemImage: "seal.fill")
                                 .accessibilityLabel(game.gainedSeals == 1 ? "Earned 1 seal" : "Earned \(game.gainedSeals) seals")

@@ -2,6 +2,13 @@
 /// visual, so a player can always supply the actual input and earn the result.
 public enum RunnerLesson: String, Sendable { case hit, jump }
 
+/// A live prompt points at one opponent. Unlike a lesson it never poses the
+/// knight, suspends the simulation or supplies a button press.
+public struct RunnerCue: Equatable, Sendable {
+    public let targetID: Int
+    public let action: RunnerLesson
+}
+
 extension GameSession {
     public static let lessonCartX = startX + 19 * pointsPerMeter
     private static let takeoffX = lessonCartX - 120
@@ -15,6 +22,60 @@ extension GameSession {
         if player.x >= Self.takeoffX { return .jump }
         if player.canMove, let first = enemies.first(where: { $0.id == 0 && $0.health > 0 }),
            (0...95).contains(first.x - player.x) { return .hit }
+        return nil
+    }
+
+    /// Use the same lane and target as steering. Offer a move only during its
+    /// usable input window, allowing for the jump arc or swing windup.
+    public var runnerCue: RunnerCue? {
+        guard let plan, plan.simpleControls, !plan.learnControls || lessonComplete,
+              endReason == nil, !journey.practiceComplete, fire == nil, crossingOptions.isEmpty,
+              player.grounded, player.canMove || player.visualPose == .attack,
+              let foe = runnerTarget(contained: road.onFerry || plan.practice),
+              foe.y == player.y else { return nil }
+        let dx = foe.x - player.x
+        let canHit = player.canMove && player.cooldownTicks == 0
+        if let shot = foe.ember, !shot.reflected, canHit {
+            // The two live swing cells cover ticks 7...17 after this input.
+            // Leave a little margin at the inner hit and outer blade edges.
+            let ahead = (shot.x - player.x) * Double(player.facing)
+            let approach = -shot.speed * Double(player.facing)
+            guard approach > 0, dx * Double(player.facing) > ahead,
+                  (-6...88).contains(shot.y - player.y),
+                  ahead - approach * 8 > 31, ahead - approach * 16 <= 142 else { return nil }
+            return RunnerCue(targetID: foe.id, action: .hit)
+        }
+        if foe.braced {
+            // Auto-run winds up near the apex. Speed carries the knight much
+            // farther before that point, so prompt earlier on the road.
+            let fast = !plan.practice && buffTicks[.speed] != nil
+            guard player.canMove, player.cooldownTicks <= 12,
+                  (fast ? 155...280 : 60...220).contains(dx),
+                  foe.action != .windup || foe.actionTicks <= 12 else { return nil }
+            return RunnerCue(targetID: foe.id, action: .jump)
+        }
+        if foe.rushing {
+            // The 11-tick rush should cross during the high part of a jump.
+            // A low crypt ceiling can prevent reaching the 48-point clearance.
+            guard foe.action == .windup, (24...32).contains(foe.actionTicks),
+                  dx * Double(foe.facing) < 0,
+                  !sections.contains(where: { section in
+                      guard let roof = section.ceiling else { return false }
+                      return roof.startX <= player.x && player.x <= roof.endX
+                  }) else { return nil }
+            return RunnerCue(targetID: foe.id, action: .jump)
+        }
+        if foe.role == .hound {
+            // A long leap reaches the knight near its end. Jumping at the
+            // start of the crouch would land directly on the hound.
+            guard (foe.action == .windup && foe.actionTicks >= 21) || foe.action == .strike,
+                  dx * Double(foe.facing) < -110 else { return nil }
+            return RunnerCue(targetID: foe.id, action: .jump)
+        }
+        if foe.isElite, (0...125).contains(dx), canHit, foe.action != .strike,
+           foe.action != .windup || foe.actionTicks < 31 {
+            return RunnerCue(targetID: foe.id, action: .hit)
+        }
         return nil
     }
 

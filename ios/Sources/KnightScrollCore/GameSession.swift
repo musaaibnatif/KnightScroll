@@ -22,6 +22,7 @@ public enum GameEvent: Equatable, Sendable {
     case hit(targetID: Int, x: Double, y: Double, damage: Int, critical: Bool)
     case killed(id: Int, x: Double, y: Double, valor: Int)
     case pickup(kind: PickupKind, x: Double)
+    case star(RoadStar, charged: Bool)
     case healed(amount: Int, x: Double)
     case chestOpened(id: Int, x: Double)
     case cleave, speedPass
@@ -273,6 +274,9 @@ public struct GameSession {
     public private(set) var sections: [WorldSection] = []
     public internal(set) var chests: [MarchChest] = []
     public internal(set) var pickups: [PickupSpawn] = []
+    private var trail = StarTrail()
+    public var roadStars: [RoadStar] { trail.visible }
+    public var starsCollected: Int { trail.collected }
     public internal(set) var buffTicks: [PickupKind: Int] = [:]
     public internal(set) var events: [GameEvent] = []
     public internal(set) var road = RoadState()
@@ -445,6 +449,7 @@ public struct GameSession {
         if section != sectionIndex {
             sectionIndex = section
             sections = (max(0, section - 1)...(section + 1)).map { world.section(at: $0) }
+            if plan?.practice == false { trail.load(sections) }
         }
         let ahead = player.x + 1_100
         guard ahead > spawnFrontier else { return }
@@ -750,6 +755,17 @@ public struct GameSession {
             events.append(.pickup(kind: pickup.kind, x: pickup.x))
         }
         pickups.removeAll { abs($0.x - player.x) <= 35 && abs($0.y - player.y) <= 46 }
+        if let star = trail.collect(with: player) {
+            // Partial arcs carry forward. Skipping a star never resets the charge.
+            let charged = starsCollected.isMultiple(of: 3)
+            events.append(.star(star, charged: charged))
+            events.append(.progress(.star(id: star.id)))
+            if charged {
+                buffTicks[.damage] = Self.buffDuration
+                events.append(.pickup(kind: .damage, x: player.x))
+                heal(6)
+            }
+        }
     }
 
     private mutating func dropBuff(at x: Double, y: Double) {
@@ -767,6 +783,15 @@ public struct GameSession {
     }
 
     #if DEBUG
+    public mutating func prepareForUITestStars() {
+        player.x = 4_490
+        player.health = 80
+        distance = player.x - Self.startX
+        streamWorld()
+        enemies.removeAll()
+        chests.removeAll()
+    }
+
     public mutating func prepareForUITestCrossing() {
         player.x = RoadState.firstPost - 10
         enemies.removeAll()

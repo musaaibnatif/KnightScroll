@@ -211,6 +211,7 @@ struct SimpleTown: View {
     private func building(_ item: Project) -> some View {
         let done = realm.projects.contains(item)
         let focused = focus == item
+        let route: Crossing? = item == .bridge ? .bridge : (item == .ferry ? .ferry : nil)
         return Button {
             site = item
             if done && item == .forge { page = .details(.forge) }
@@ -224,7 +225,13 @@ struct SimpleTown: View {
                     }
                 }
                 .frame(height: 74)
-                Text(item.title).lineLimit(1).minimumScaleFactor(0.65)
+                HStack(spacing: 3) {
+                    Text(item.title).lineLimit(1).minimumScaleFactor(0.65)
+                    if let route {
+                        Image("Hud-" + route.bonus.rawValue).resizable().interpolation(.none)
+                            .frame(width: 18, height: 18)
+                    }
+                }
             }
             .frame(maxWidth: 110)
             .overlay(alignment: .topLeading) {
@@ -234,6 +241,7 @@ struct SimpleTown: View {
         .buttonStyle(TownCard(selected: focused))
         .accessibilityLabel(item.title)
         .accessibilityValue(done ? "Built" : "Costs \(item.cost) supplies")
+        .accessibilityHint(route?.bonusHint ?? "")
         .accessibilityAddTraits(focused ? .isSelected : [])
         .accessibilityIdentifier("project-" + item.rawValue)
     }
@@ -366,7 +374,7 @@ struct SimpleTown: View {
             } else if realm.seals > 0 {
                 claimButton(item)
             } else {
-                fireProgress
+                sealProgress
             }
         } else if realm.completed(theme) {
             if realm.equipped.matchedTheme == theme {
@@ -378,22 +386,24 @@ struct SimpleTown: View {
                     .accessibilityIdentifier("wear-set")
             }
         } else if realm.seals == 0 {
-            fireProgress
+            sealProgress
         }
     }
 
-    private var fireProgress: some View {
-        let count = realm.fires % 3
-        return HStack(spacing: 7) {
-            ForEach(0..<3, id: \.self) { index in
-                TownSprite(name: "torch").frame(width: 15, height: 40)
-                    .saturation(index < count ? 1 : 0).opacity(index < count ? 1 : 0.48)
+    private var sealProgress: some View {
+        let fires = realm.fires % 3
+        let stars = realm.stars % Kingdom.starsPerSeal
+        return HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                Label("\(fires)/3", systemImage: "flame.fill")
+                Label("\(stars)/\(Kingdom.starsPerSeal)", systemImage: "star.fill")
             }
             Image(systemName: "arrow.right")
             Image(systemName: "seal.fill").foregroundStyle(MarchStyle.bright)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(count) of 3 fires toward the next seal")
+        .accessibilityLabel("\(fires) of 3 fires or \(stars) of \(Kingdom.starsPerSeal) stars toward the next seal")
+        .accessibilityIdentifier("seal-progress")
     }
 
     private func piece(_ item: Cosmetic) -> some View {

@@ -1,5 +1,22 @@
 public enum Crossing: String, Sendable {
     case street, bridge, ferry
+
+    /// Possible reward for the first fork. The second dock is a separate job.
+    public var bonus: PickupKind {
+        switch self {
+        case .bridge: .speed
+        case .street: .damage
+        case .ferry: .shield
+        }
+    }
+
+    public var bonusHint: String {
+        switch self {
+        case .bridge: "Stay on the bridge to earn Speed"
+        case .street: "Beat both guards to boost damage"
+        case .ferry: "Clear the deck to earn a shield"
+        }
+    }
 }
 
 extension GameSession {

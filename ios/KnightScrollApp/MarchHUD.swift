@@ -21,8 +21,11 @@ struct MarchHUD: View {
             ZStack {
                 VStack(spacing: 0) {
                     HStack(spacing: 5) {
-                        VitalityGauge(health: game.run.health, simple: true)
-                            .frame(width: min(210, width * 0.21))
+                        VStack(alignment: .leading, spacing: 4) {
+                            VitalityGauge(health: game.run.health, simple: true)
+                            if let total = game.run.stars { charge(total) }
+                        }
+                        .frame(width: min(210, width * 0.21))
                         Spacer(minLength: 0)
                         ForEach(game.run.buffs, id: \.kind) { buff in
                             BuffTile(buff: buff, compact: true)
@@ -30,7 +33,8 @@ struct MarchHUD: View {
                         pauseButton
                     }
                     .overlay {
-                        Text("\(game.run.meters)m")
+                        VStack(spacing: 0) {
+                            Text("\(game.run.meters)m")
                             .font(MarchStyle.font(22, relativeTo: .headline))
                             .foregroundStyle(MarchStyle.parchment)
                             .lineLimit(1).minimumScaleFactor(0.55)
@@ -39,11 +43,14 @@ struct MarchHUD: View {
                             .accessibilityLabel("March")
                             .accessibilityValue("\(game.run.meters)m")
                             .accessibilityIdentifier("hud-march")
+                            if !game.isPractice { fireTrack }
+                        }
                     }
                     Spacer(minLength: 0)
                     if game.run.crossings.isEmpty {
                         CombatControls(move: game.move, jump: game.jump, strike: game.strike,
-                                       cooldownReady: game.run.cooldownReady, simple: true, demo: game.run.demo)
+                                       cooldownReady: game.run.cooldownReady, simple: true, demo: game.run.demo,
+                                       cue: game.run.cue)
                             .frame(height: min(84, max(66, height * 0.18)))
                     }
                 }
@@ -58,6 +65,43 @@ struct MarchHUD: View {
             }
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
+    }
+
+    private var fireTrack: some View {
+        let last = game.run.fires == 0 ? 0 : Journey.fireMeters(game.run.fires)
+        let next = Journey.fireMeters(game.run.fires + 1)
+        let fraction = CGFloat(max(0, game.run.meters - last)) / CGFloat(next - last)
+        return HStack(spacing: 3) {
+            ZStack(alignment: .leading) {
+                Rectangle().fill(MarchStyle.iron).frame(width: 72)
+                Rectangle().fill(MarchStyle.bright).frame(width: 72 * min(1, fraction))
+            }
+            .frame(height: 3)
+            Image(systemName: "flame.fill").font(.system(size: 11)).foregroundStyle(MarchStyle.gilt)
+        }
+        .shadow(color: MarchStyle.void, radius: 1, y: 1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Next watchfire at \(next) meters")
+        .accessibilityIdentifier("hud-fire")
+    }
+
+    private func charge(_ total: Int) -> some View {
+        let filled = total == 0 ? 0 : (total - 1) % 3 + 1
+        return HStack(spacing: 3) {
+            ForEach(0..<3, id: \.self) { index in
+                Image(systemName: index < filled ? "star.fill" : "star")
+                    .foregroundStyle(index < filled ? MarchStyle.bright : MarchStyle.parchment)
+            }
+            Image(systemName: "arrow.right").foregroundStyle(MarchStyle.gilt)
+            Image("Hud-damage").resizable().interpolation(.none).frame(width: 17, height: 17)
+        }
+        .font(.system(size: 12, weight: .bold))
+        .shadow(color: MarchStyle.void, radius: 1, y: 1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Stars collected")
+        .accessibilityValue("\(total)")
+        .accessibilityHint("Jump for stars. Every three boost damage and restore up to six health.")
+        .accessibilityIdentifier("hud-stars")
     }
 
     @ViewBuilder private func crossing(_ option: Crossing, in geometry: GeometryProxy) -> some View {
@@ -76,6 +120,7 @@ struct MarchHUD: View {
                 .accessibilityHidden(true)
                 .position(x: marker.midX, y: marker.midY)
         }
+        let bonus: PickupKind? = game.run.firstFork ? option.bonus : nil
         Button { game.cross(option) } label: {
             HStack(spacing: 5) {
                 switch option {
@@ -84,9 +129,15 @@ struct MarchHUD: View {
                 case .street:
                     Image(systemName: "arrow.right").font(.system(size: 24, weight: .bold))
                 }
-                Text(option.rawValue.uppercased())
-                    .font(MarchStyle.font(16, relativeTo: .headline))
-                    .lineLimit(1).minimumScaleFactor(0.6)
+                VStack(spacing: 1) {
+                    Text(option.rawValue.uppercased())
+                        .font(MarchStyle.font(16, relativeTo: .headline))
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                    if let bonus {
+                        Image("Hud-" + bonus.rawValue).resizable().interpolation(.none)
+                            .frame(width: 20, height: 20)
+                    }
+                }
             }
             .foregroundStyle(MarchStyle.bright)
             .padding(.horizontal, 9)
@@ -96,6 +147,7 @@ struct MarchHUD: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(option.rawValue.capitalized)
+        .accessibilityHint(game.run.firstFork ? option.bonusHint : "")
         .accessibilityIdentifier("crossing-" + option.rawValue)
         .position(x: panel.midX, y: panel.midY)
     }
@@ -129,6 +181,7 @@ struct MarchHUD: View {
                     // One plate keeps the bridge, landing spots and enemy tells in view.
                     VStack(alignment: .leading, spacing: 4) {
                         stats
+                        if let total = game.run.stars { charge(total) }
                         if !game.run.route.isEmpty {
                             divider
                             VStack(alignment: .leading, spacing: 3) {

@@ -27,6 +27,10 @@ struct RunDisplay: Equatable {
     var health = 100
     var meters = 0
     var score = 0
+    var stars: Int?
+    var cue: RunnerLesson?
+    var firstFork = true
+    var fires = 0
     var defeat: String?
     var buffs: [BuffDisplay] = []
     var strikeHint = false
@@ -48,6 +52,8 @@ final class GameCoordinator: ObservableObject {
     var canSwitchControls: Bool { phase == .title && !adBusy && !playtestEnabled && experiment == nil }
     var gainedSupplies: Int { receipt?.supplies ?? 0 }
     var gainedSeals: Int { receipt?.seals ?? 0 }
+    var gainedStars: Int { receipt?.stars ?? 0 }
+    var beatDistance: Bool { run.meters > previousBestMeters }
 
     func setSimpleControls(_ enabled: Bool) {
         guard canSwitchControls, enabled != simpleControls else { return }
@@ -105,6 +111,9 @@ final class GameCoordinator: ObservableObject {
         guard let receipt else { return "" }
         var earned: [String] = []
         if receipt.rescuedCrew { earned.append("Mara and Ivo reached Greywatch") }
+        if receipt.stars > 0 {
+            earned.append("+\(receipt.stars) " + (receipt.stars == 1 ? "star" : "stars"))
+        }
         if receipt.seals > 0 {
             earned.append("+\(receipt.seals) Forge Seal" + (receipt.seals == 1 ? "" : "s"))
         }
@@ -212,8 +221,12 @@ final class GameCoordinator: ObservableObject {
             town.apply(.banner(Banner(district: .wall, charter: .highRoad)))
             town.save(to: defaults)
         }
-        if simpleFixture && (townFixture || args.contains("-ui-test-watchfire") || args.contains("-ui-test-result")) {
+        if simpleFixture && (townFixture || args.contains("-ui-test-watchfire") || args.contains("-ui-test-result") ||
+                             args.contains("-ui-test-stars")) {
             defaults.set(true, forKey: Self.learnedKey)
+        }
+        if simpleFixture && args.contains("-ui-test-stars") {
+            defaults.set(98, forKey: Self.distanceKey)
         }
         #else
         let classicFixture = false
@@ -320,7 +333,7 @@ final class GameCoordinator: ObservableObject {
         phase = .playing
         scene.dress(kingdom)
         let shieldApplied = scene.start(seed: runSeed, order: recorder.usesVariedOrder ? .varied : .fixed,
-                                        withShield: withShield, plan: plan)
+                                        withShield: withShield, plan: plan, previousBest: previousBestMeters)
         #if DEBUG
         if simpleControls, ProcessInfo.processInfo.arguments.contains("-ui-test-result"), !kingdom.crewRescued {
             let withSeal = ProcessInfo.processInfo.arguments.contains("-ui-test-receipt")
@@ -465,7 +478,9 @@ final class GameCoordinator: ObservableObject {
             defaults.set(true, forKey: Self.learnedKey)
         }
         let display = RunDisplay(route: status.route, detail: status.detail, health: status.health, meters: status.distanceMeters,
-                                 score: status.score, defeat: status.defeat, buffs: status.buffs,
+                                 score: status.score, stars: status.stars, cue: status.cue,
+                                 firstFork: status.firstFork, fires: status.fires,
+                                 defeat: status.defeat, buffs: status.buffs,
                                  strikeHint: status.strikeHint, cooldownReady: status.cooldownReady,
                                  kills: status.kills, demo: status.demo, crossings: status.crossings)
         if display != run { run = display }
@@ -685,7 +700,6 @@ extension GameCoordinator {
         guard !adBusy, !playtestEnabled,
               opponent.map({ EnemyRole.bestiary.contains($0) }) ?? kingdom.projects.contains(.forge),
               [.title, .result, .practiceResult].contains(phase) else { return }
-        if let technique { reservedTechnique = technique }
         research.setMenuVisible(false)
         plan = RoadPlan(kingdom: kingdom, reserved: technique, practice: true, opponent: opponent,
                         simpleControls: simpleControls)
@@ -718,6 +732,11 @@ extension GameCoordinator {
         for reward in rewards { updated.apply(reward) }
         guard kingdom != updated, updated.save(to: defaults) else { return }
         newMoonsteel = kingdom.moonsteelRank == 0 && updated.moonsteelRank == 1
+        let changedLook = kingdom.equipped != updated.equipped || kingdom.moonsteelRank != updated.moonsteelRank
+        defer {
+            kingdom = updated
+            if changedLook { scene.dress(updated) }
+        }
         if simpleControls {
             if kingdom.seals < updated.seals {
                 scene.showReward("chest_open")
@@ -726,12 +745,14 @@ extension GameCoordinator {
             } else if !kingdom.crewRescued && updated.crewRescued {
                 scene.showReward("chest_closed")
             }
-            kingdom = updated
-            scene.dress(kingdom)
             return
         }
         var notices: [String] = []
-        if kingdom.seals < updated.seals { notices.append("Forge Seal earned") }
+        let atFire = rewards.contains { if case .fire = $0 { return true }; return false }
+        if kingdom.seals < updated.seals {
+            if atFire { notices.append("Forge Seal earned") }
+            else { scene.announce("Forge Seal earned") }
+        }
         if rewards.contains(.delivery) { notices.append("Ration in the next guarded chest") }
         if let banner = updated.latestBanner, rewards.contains(.banner(banner)) {
             notices.append(banner.charter.title + " banner won")
@@ -739,14 +760,9 @@ extension GameCoordinator {
         fireReward = notices.isEmpty ? nil : notices.joined(separator: "  /  ")
         if !kingdom.crewRescued && updated.crewRescued {
             scene.announce("Mara and Ivo rescued  +2")
-        } else if updated.supplies > kingdom.supplies && !rewards.contains(where: {
-            if case .fire = $0 { return true }
-            return false
-        }) {
+        } else if updated.supplies > kingdom.supplies && !atFire {
             let amount = updated.supplies - kingdom.supplies
             scene.announce(amount == 1 ? "+1 supply" : "+\(amount) supplies")
         }
-        kingdom = updated
-        scene.dress(kingdom)
     }
 }

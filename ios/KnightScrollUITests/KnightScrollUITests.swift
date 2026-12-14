@@ -62,6 +62,34 @@ final class KnightScrollUITests: XCTestCase {
         attachScreenshot("First fire — automatic recovery", app: app)
     }
 
+    func testJumpTrailAwardsAndTownProgress() {
+        // This fixture holds just before takeoff and after the third star.
+        // One real Jump tap drives movement and collection between the two.
+        let app = launch(["-ui-test-stars"], simple: true)
+        let hud = app.descendants(matching: .any)
+        XCTAssertTrue(hud["best-distance"].firstMatch.waitForExistence(timeout: 4))
+        app.buttons["play"].tap()
+        let stars = hud["hud-stars"].firstMatch
+        XCTAssertTrue(stars.waitForExistence(timeout: 5))
+        XCTAssertEqual(stars.value as? String, "0")
+        XCTAssertFalse(stars.frame.intersects(hud["hud-march"].firstMatch.frame))
+        XCTAssertEqual(hud["hud-vitality"].firstMatch.value as? String, "80 / 100")
+        attachScreenshot("Star trail and previous record", app: app)
+        app.buttons["control-jump"].tap()
+        XCTAssertTrue(hud["hud-buff-damage"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(stars.value as? String, "3")
+        XCTAssertEqual(hud["hud-vitality"].firstMatch.value as? String, "86 / 100")
+        attachScreenshot("Three stars with Damage", app: app)
+        app.buttons["pause"].tap()
+        app.buttons["home"].tap()
+        app.buttons["kingdom"].tap()
+        app.buttons["town-looks"].tap()
+        let seal = hud["seal-progress"].firstMatch
+        XCTAssertTrue(seal.waitForExistence(timeout: 5))
+        XCTAssertTrue(seal.label.contains("3 of 18 stars"))
+        attachScreenshot("Looks — two routes to a seal", app: app)
+    }
+
     func testHeldHitSurvivesAutomaticWatchfire() {
         // The fixture waits one step before the fire until the first touch.
         // Only a new swing *after* recovery can set the probe. The first hit
@@ -448,12 +476,16 @@ final class KnightScrollUITests: XCTestCase {
         app.buttons["equip-cosmetic"].tap()
         XCTAssertTrue(app.staticTexts["kingdom-wallet"].label.contains("3 seals"))
         app.buttons["kingdom-tab-forge"].tap()
+        app.buttons["reserve-ironOath"].tap()
         app.buttons["practice-falcon"].tap()
         XCTAssertTrue(app.buttons["pause"].waitForExistence(timeout: 4))
         attachScreenshot("Greywatch — Forge practice", app: app)
         app.buttons["pause"].tap()
         app.buttons["End run"].tap()
         app.buttons["kingdom"].tap()
+        app.buttons["kingdom-tab-forge"].tap()
+        XCTAssertTrue(app.buttons["reserve-ironOath"].isSelected)
+        XCTAssertFalse(app.buttons["reserve-falcon"].isSelected)
         app.buttons["kingdom-tab-route"].tap()
         app.buttons["district-crypt"].tap()
         app.buttons["charter-riverGuard"].tap()

@@ -10,6 +10,7 @@ struct CombatControls: UIViewRepresentable {
 
     var simple = false
     var demo: RunnerLesson?
+    var cue: RunnerLesson?
 
     func makeUIView(context: Context) -> CombatPad { CombatPad(simple: simple) }
     func updateUIView(_ pad: CombatPad, context: Context) {
@@ -18,6 +19,7 @@ struct CombatControls: UIViewRepresentable {
         pad.strike = strike
         pad.cooldownReady = cooldownReady
         pad.demo = demo
+        pad.cue = cue
     }
     static func dismantleUIView(_ pad: CombatPad, coordinator: ()) { pad.releaseAll() }
 }
@@ -142,7 +144,9 @@ private final class KeyFace: UIControl {
         accessibilityLabel = title
         accessibilityTraits = [.button]
         accessibilityIdentifier = "control-" + title.lowercased()
-        if key == .strike && !simple { accessibilityHint = "Activate to hold Strike. Activate again to release." }
+        if key == .strike {
+            accessibilityHint = simple ? "Hold to keep swinging" : "Activate to hold Strike. Activate again to release."
+        }
         if key.direction != 0 { accessibilityHint = "Activate to start or stop moving." }
         isOpaque = false
         backgroundColor = .clear
@@ -264,6 +268,16 @@ final class CombatPad: UIView {
     private let simple: Bool
     private let keys: [Key]
     private var promptedLesson: RunnerLesson?
+    // A quick suggestion highlights a button. It must never send a touch
+    // or repeat the spoken cart tutorial when the knight meets a new enemy.
+    var cue: RunnerLesson? {
+        didSet {
+            guard oldValue != cue else { return }
+            refresh()
+            faces[.jump]?.accessibilityHint = cue == .jump ? "Jump now" : nil
+            faces[.strike]?.accessibilityHint = cue == .hit ? "Hit now" : "Hold to keep swinging"
+        }
+    }
     var demo: RunnerLesson? {
         didSet {
             guard oldValue != demo else { return }
@@ -389,8 +403,8 @@ final class CombatPad: UIView {
         for (key, face) in faces {
             switch key {
             case .left, .right: face.light(active == key)
-            case .jump: face.light(held.contains { $0.contact.key == .jump }, demo: demo == .jump)
-            case .strike: face.light(isStriking, demo: demo == .hit)
+            case .jump: face.light(held.contains { $0.contact.key == .jump }, demo: (demo ?? cue) == .jump)
+            case .strike: face.light(isStriking, demo: (demo ?? cue) == .hit)
             }
         }
     }

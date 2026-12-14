@@ -15,6 +15,10 @@ struct RunStatus: Equatable {
     let detail: String
     let distanceMeters: Int
     let score: Int
+    let stars: Int?
+    let cue: RunnerLesson?
+    let firstFork: Bool
+    let fires: Int
     let health: Int
     let defeat: String?
     let buffs: [BuffDisplay]
@@ -90,6 +94,7 @@ final class GameScene: SKScene {
     private var preparedTestDuel = false
     private var inspectFire = false
     private var holdFixture = false
+    private var starFixture = false
     private(set) var didRepeatSwing = false
     var onRepeatSwing: (() -> Void)?
     #endif
@@ -127,6 +132,10 @@ final class GameScene: SKScene {
     private var chestNodes: [Int: ChestNode] = [:]
     private var pickupNodes: [Int: SKNode] = [:]
     private var layers: [ParallaxLayer] = []
+    private var starNodes: [Int: SKSpriteNode] = [:]
+    private let actionCue = SKSpriteNode()
+    private var personalBest = 0
+    private var recordMarker: SKNode?
 
     override func didMove(to view: SKView) {
         guard camera == nil else { return }
@@ -165,7 +174,8 @@ final class GameScene: SKScene {
     var hasRevived: Bool { session.hasRevived }
 
     @discardableResult
-    func start(seed: UInt64, order: EncounterOrder, withShield: Bool = false, plan: RoadPlan? = nil) -> Bool {
+    func start(seed: UInt64, order: EncounterOrder, withShield: Bool = false, plan: RoadPlan? = nil,
+               previousBest: Int = 0) -> Bool {
         os_signpost(.begin, log: roadLog, name: "Prepare march")
         defer { os_signpost(.end, log: roadLog, name: "Prepare march") }
         session = GameSession(seed: seed, order: order, frames: art.frames, plan: plan)
@@ -175,6 +185,8 @@ final class GameScene: SKScene {
         inspectFire = false
         didRepeatSwing = false
         holdFixture = arguments.contains("-ui-test-hold") && arguments.contains("-ui-test-watchfire") && !preparedTestDuel
+        starFixture = arguments.contains("-ui-test-stars")
+        if starFixture { session.prepareForUITestStars() }
         if arguments.contains("-ui-test-crossing") { session.prepareForUITestCrossing() }
         if arguments.contains("-ui-test-supplies") { session.prepareForUITestSupplies() }
         if arguments.contains("-ui-test-watchfire") && !preparedTestDuel {
@@ -197,6 +209,10 @@ final class GameScene: SKScene {
         fighterNodes.removeAll()
         chestNodes.removeAll()
         pickupNodes.removeAll()
+        starNodes.removeAll(keepingCapacity: true)
+        actionCue.removeFromParent()
+        personalBest = simple && plan?.practice == false ? previousBest : 0
+        recordMarker = nil
         ground.removeAllChildren()
         objects.removeAllChildren()
         actors.removeAllChildren()
@@ -266,6 +282,10 @@ final class GameScene: SKScene {
     override func update(_ currentTime: TimeInterval) {
         guard playing else { return }
         #if DEBUG
+        if starFixture && ((session.tick == 0 && !jumpPressed) || session.starsCollected >= 3) {
+            clock.reset()
+            return
+        }
         if holdFixture && (didRepeatSwing || (session.tick == 0 && !strikeHeld)) {
             clock.reset()
             return
@@ -427,6 +447,61 @@ final class GameScene: SKScene {
             }
         }
         drawItems()
+        drawTrail()
+        drawRecord()
+        drawCue()
+    }
+
+    // One shared cue follows its fighter through both 60 and 120 Hz samples.
+    // Never play a demonstration pose in combat or mask a dangerous windup.
+    private func drawCue() {
+        guard let cue = session.runnerCue, let target = fighterNodes[cue.targetID] else {
+            actionCue.removeFromParent()
+            return
+        }
+        if actionCue.parent !== target.root {
+            actionCue.removeFromParent()
+            target.root.addChild(actionCue)
+        }
+        actionCue.texture = cue.action == .jump ? RoadIcons.jump : RoadIcons.hit
+        actionCue.size = CGSize(width: 32, height: 32)
+        actionCue.position = CGPoint(x: 0, y: target.cueHeight)
+        actionCue.zPosition = 6
+    }
+
+    private func drawTrail() {
+        let stars = session.roadStars
+        for id in starNodes.keys where !stars.contains(where: { $0.id == id }) {
+            starNodes.removeValue(forKey: id)?.removeFromParent()
+        }
+        for star in stars where starNodes[star.id] == nil {
+            let node = SKSpriteNode(texture: RoadIcons.star)
+            node.size = CGSize(width: 34, height: 34)
+            node.position = CGPoint(x: star.x, y: star.y)
+            node.zPosition = 1
+            objects.addChild(node)
+            starNodes[star.id] = node
+        }
+    }
+
+    private func drawRecord() {
+        guard personalBest > 0 else { return }
+        let x = GameSession.startX + Double(personalBest) * GameSession.pointsPerMeter
+        // Keep the mark fixed to the pre-run record even if a fire saves a new best.
+        if session.distance >= Double(personalBest) * GameSession.pointsPerMeter + GameSession.pointsPerMeter {
+            recordMarker?.removeFromParent()
+            recordMarker = nil
+            personalBest = 0
+        } else if recordMarker == nil && x - session.player.x < 1_200 {
+            let marker = outlinedLabel("\(personalBest)m", size: 21, color: 0xffdc82)
+            marker.position = CGPoint(x: x, y: 274)
+            let crown = SKSpriteNode(texture: RoadIcons.crown)
+            crown.position.y = 37
+            crown.size = CGSize(width: 36, height: 32)
+            marker.addChild(crown)
+            objects.addChild(marker)
+            recordMarker = marker
+        }
     }
 
     private func drawItems() {
@@ -475,6 +550,15 @@ final class GameScene: SKScene {
                      size: playerHit || critical ? 28 : 20)
         case .killed(_, let x, let y, let valor):
             if session.plan?.practice != true { showText("+\(valor) VALOR", x: x, y: y + 110, color: 0xdcae58) }
+        case .star(let star, let charged):
+            guard showEffects, !UIAccessibility.isReduceMotionEnabled else { break }
+            let glint = SKSpriteNode(texture: art.particle(.gold, frame: 3))
+            let side: CGFloat = charged ? 84 : 56
+            glint.size = CGSize(width: side, height: side)
+            glint.position = CGPoint(x: star.x, y: star.y)
+            effects.addChild(glint)
+            glint.run(.sequence([.group([.moveBy(x: 0, y: 26, duration: 0.24),
+                                         .fadeOut(withDuration: 0.24)]), .removeFromParent()]))
         case .pickup(let kind, let x):
             if simple {
                 showReward("pickup_\(kind.rawValue)")
@@ -586,6 +670,11 @@ final class GameScene: SKScene {
         let status = RunStatus(fire: session.fire, practiceComplete: session.journey.practiceComplete,
                                route: simple ? "" : session.routeTitle, detail: simple ? "" : session.routeDetail,
                                distanceMeters: Int(session.distance / GameSession.pointsPerMeter), score: session.score,
+                               stars: session.starsCollected > 0 || session.roadStars.contains(where: {
+                                   (0...600).contains($0.x - session.player.x)
+                               }) ? session.starsCollected : nil,
+                               cue: session.runnerCue?.action,
+                               firstFork: session.road.crossing == nil, fires: session.journey.fires,
                                health: session.player.health, defeat: defeat, buffs: buffs,
                                strikeHint: session.strikeHint, cooldownReady: session.player.cooldownTicks == 0 && [.idle, .run, .jump].contains(session.player.action),
                                kills: session.kills, demo: demo, lessonComplete: session.lessonComplete,
@@ -707,6 +796,41 @@ final class GameArt {
     }
 }
 
+/// Reuse the controls' symbols and sword. Rasterize system symbols once at
+/// sprite resolution so their silhouettes stay legible against light stone.
+@MainActor
+private enum RoadIcons {
+    static let star = symbol("star.fill", color: 0xffd75b)
+    static let crown = symbol("crown.fill", color: 0xffd75b)
+    static let jump = symbol("arrow.up", color: 0xffedaa)
+    static let hit: SKTexture? = UIImage(named: "Hud-damage").map {
+        let texture = SKTexture(image: $0)
+        texture.filteringMode = .nearest
+        return texture
+    }
+
+    private static func symbol(_ name: String, color: UInt32) -> SKTexture? {
+        let config = UIImage.SymbolConfiguration(pointSize: 17, weight: .heavy)
+        guard let image = UIImage(systemName: name, withConfiguration: config) else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let size = CGSize(width: 24, height: 24)
+        let bitmap = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            let scale = 20 / max(image.size.width, image.size.height)
+            let width = (image.size.width * scale).rounded()
+            let height = (image.size.height * scale).rounded()
+            let rect = CGRect(x: floor((24 - width) / 2), y: floor((24 - height) / 2),
+                              width: width, height: height)
+            image.withTintColor(UIColor(hex: 0x291828), renderingMode: .alwaysOriginal)
+                .draw(in: rect.insetBy(dx: -2, dy: -2))
+            image.withTintColor(UIColor(hex: color), renderingMode: .alwaysOriginal).draw(in: rect)
+        }
+        let texture = SKTexture(image: bitmap)
+        texture.filteringMode = .nearest
+        return texture
+    }
+}
+
 @MainActor
 private final class ChestNode {
     let root = SKNode()
@@ -768,6 +892,8 @@ private final class FighterNode {
             fireball.position = CGPoint(x: position.x - root.position.x, y: position.y - root.position.y)
         }
     }
+
+    var cueHeight: CGFloat { bar.position.y + (tell.isHidden ? 26 : 66) }
 
     private var warming = false
     private let tell = outlinedLabel("!", size: 24, color: 0xffdc82)
@@ -1002,6 +1128,7 @@ private final class MarchFeedback {
         guard sound || haptics else { return }
         if swung { play("swish") }
         var hurt = false, hit = false, clash = false, loot = false, cast = false, lit = false
+        var star = false, charged = false
         for event in events {
             switch event {
             case .hit(let target, _, _, _, _):
@@ -1009,6 +1136,9 @@ private final class MarchFeedback {
             case .battle(.cast, _): cast = true
             case .battle(.guardBreak, _), .battle(.counter, _), .battle(.reflect, _),
                  .battle(.block, _), .battle(.braced, _): clash = true
+            case .star(_, let complete):
+                star = true
+                charged = charged || complete
             case .pickup, .chestOpened: loot = true
             case .progress(.fire): lit = true
             default: break
@@ -1021,6 +1151,11 @@ private final class MarchFeedback {
             play(clash ? "guard" : "hit")
             if haptics { light.impactOccurred(intensity: clash ? 0.75 : 0.4) }
         }
-        if lit { play("watchfire") } else if loot { play("loot") } else if cast { play("magic") }
+        if lit || charged {
+            play("watchfire")
+            if charged && haptics && !hurt && !clash && !hit { light.impactOccurred(intensity: 0.55) }
+        } else if loot || star {
+            play("loot")
+        } else if cast { play("magic") }
     }
 }

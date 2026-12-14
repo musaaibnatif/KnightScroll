@@ -153,6 +153,7 @@ public enum KingdomEvent: Hashable, Sendable {
     case job(KingdomJob)
     case ferryMissed, delivery
     case fire(index: Int, district: District)
+    case star(id: Int)
     case guardBreak(enemyID: Int, tick: Int = 0)
     case captain(CaptainMemory)
     case banner(Banner)
@@ -171,6 +172,7 @@ public struct Kingdom: Equatable, Codable, Sendable {
         var id: UUID?
         var crossed = false
         var fireCount = 0
+        var lastStarID: Int?
         var jobDistrict: Int?
         var breaks: Set<GuardBreak> = []
     }
@@ -190,6 +192,10 @@ public struct Kingdom: Equatable, Codable, Sendable {
     private var records: [Banner: Int] = [:]
 
     public private(set) var fires = 0
+    // Optional so pre-trail saves keep their existing wallet and card preview.
+    private var lifetimeStars: Int?
+    public var stars: Int { lifetimeStars ?? 0 }
+    public static let starsPerSeal = 18
     public private(set) var guardBreaks = 0
     private var earnedEcho = false
     public private(set) var equipped = Outfit()
@@ -271,10 +277,18 @@ public struct Kingdom: Equatable, Codable, Sendable {
             if index > 1 || !attempt.crossed { bank(1) }
             if fires == 1 {
                 owned.insert(.moonsteel)
-                equipped[.blade] = .moonsteel
+                // A player can already be wearing a blade earned from early stars.
+                if equipped.blade == nil { equipped[.blade] = .moonsteel }
             }
-            if fires.isMultiple(of: 3), deal == nil { dealSeal() }
+            if fires.isMultiple(of: 3), sealPreview.isEmpty { dealSeal() }
             if index.isMultiple(of: 3) { restored.insert(district) }
+        case .star(let id):
+            // A missed star leaves a gap, so compare IDs instead of counting up.
+            // Backtracking, a revive and reloading the same attempt cannot pay twice.
+            guard id > (attempt.lastStarID ?? -1), stars < Int.max else { return false }
+            attempt.lastStarID = id
+            lifetimeStars = stars + 1
+            if stars.isMultiple(of: Self.starsPerSeal), sealPreview.isEmpty { dealSeal() }
         case .guardBreak(let enemyID, let tick):
             guard equipped.blade == .moonsteel, guardBreaks < 3,
                   attempt.breaks.insert(GuardBreak(enemyID: enemyID, tick: tick)).inserted else { return false }
@@ -304,7 +318,10 @@ public struct Kingdom: Equatable, Codable, Sendable {
 
     public var remaining: [Cosmetic] { Cosmetic.collection.filter { !owned.contains($0) } }
     public var openings: Int { owned.count - (owned.contains(.moonsteel) ? 1 : 0) }
-    public var seals: Int { max(0, min(fires / 3, Cosmetic.collection.count) - openings) }
+    private var earnedSeals: Int {
+        min(fires / 3 + stars / Self.starsPerSeal, Cosmetic.collection.count)
+    }
+    public var seals: Int { max(0, earnedSeals - openings) }
     public var freePick: Bool { openings == 2 || openings == 5 }
 
     /// Opening the chest only reveals suggestions. A player can also pick any
@@ -363,7 +380,8 @@ extension Kingdom {
               projects.isEmpty || (crewRescued && (projects.contains(.bridge) || projects.contains(.ferry))),
               !projects.contains(.keep) || projects.count == Project.allCases.count,
               fires >= 0, (0...fires).contains(attempt.fireCount),
-              owned.contains(.moonsteel) == (fires > 0), openings <= fires / 3,
+              stars >= 0, attempt.lastStarID.map({ $0 >= 0 && stars > 0 }) ?? true,
+              owned.contains(.moonsteel) == (fires > 0), openings <= earnedSeals,
               (0...3).contains(guardBreaks), attempt.breaks.count <= guardBreaks,
               !earnedEcho || guardBreaks == 3 else { return false }
         for slot in CosmeticSlot.allCases {

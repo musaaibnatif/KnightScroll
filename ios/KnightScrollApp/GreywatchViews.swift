@@ -586,7 +586,9 @@ private struct ArmoryView: View {
     }
 
     private var sealHint: String {
-        let waiting = realm.seals == 0 ? "\(realm.fires % 3) / 3 fires toward a seal. " : ""
+        let waiting = realm.seals == 0
+            ? "\(realm.fires % 3)/3 fires or \(realm.stars % Kingdom.starsPerSeal)/\(Kingdom.starsPerSeal) stars for a seal. "
+            : ""
         if game.freePick { return waiting + "Choose any remaining effect below." }
         let next = realm.openings < 2 ? " Pick on opening 3." : (realm.openings < 5 ? " Pick on opening 6." : "")
         return waiting + "Each remaining effect has a 1 in \(realm.remaining.count) chance." + next
@@ -629,8 +631,9 @@ struct WatchfireView: View {
                                 .accessibilityIdentifier("fire-skip")
                         }
                         if game.newMoonsteel {
-                            Text(game.showEffects ? "Moonsteel equipped  /  Your next swing glows blue."
-                                                  : "Moonsteel equipped  /  Effects are off in Settings.")
+                            let equipped = game.kingdom.equipped.blade == .moonsteel
+                            let message = game.showEffects ? "Your next swing glows blue." : "Effects are off in Settings."
+                            Text(equipped ? "Moonsteel equipped  /  " + message : "Moonsteel unlocked in the Armory.")
                                 .foregroundStyle(MarchStyle.bright)
                                 .accessibilityIdentifier("moonsteel-unlocked")
                         }

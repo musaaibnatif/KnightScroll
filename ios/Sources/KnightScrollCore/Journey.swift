@@ -179,17 +179,17 @@ extension GameSession {
             switch lane {
             case .bridge:
                 journey.escorted = journey.kills.contains(10)
-                grantExit(.speed)
+                grantExit(lane.bonus)
                 if road.cleanBridge { events.append(.progress(.job(.bridge))) }
             case .ferry:
                 if journey.firstDeck {
-                    grantExit(.shield)
+                    grantExit(lane.bonus)
                     events.append(.progress(.job(.ferry)))
                 } else {
                     events.append(.progress(.ferryMissed))
                 }
             case .street:
-                if journey.kills.isSuperset(of: [8, 9]) { grantExit(.damage) }
+                if journey.kills.isSuperset(of: [8, 9]) { grantExit(lane.bonus) }
                 if !plan.projects.isEmpty && journey.streetCleave { events.append(.progress(.job(.street))) }
             }
             if lane == .bridge || (lane == .ferry && (!plan.simpleControls || journey.firstDeck)) {
