@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 final class KnightScrollUITests: XCTestCase {
     override func setUpWithError() throws {
@@ -139,7 +140,7 @@ final class KnightScrollUITests: XCTestCase {
         attachScreenshot("Looks — matching Grove set", app: app)
     }
 
-    func testSimpleSealChoices() {
+    func testSimpleSealChoices() throws {
         let app = launch(["-ui-test-town"], simple: true)
         app.buttons["kingdom"].tap()
         func reveal() -> [String] {
@@ -167,7 +168,55 @@ final class KnightScrollUITests: XCTestCase {
         app.terminate()
         let alignment = launch(["-ui-test-alignment"], simple: true)
         XCTAssertTrue(alignment.staticTexts["alignment-ready"].waitForExistence(timeout: 10))
-        attachScreenshot("Swing alignment — gameplay and Armory", app: alignment)
+        let capture = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: capture)
+        attachment.name = "Swing alignment — gameplay and Armory"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        try checkAlignment(capture, width: alignment.windows.firstMatch.frame.width)
+    }
+
+    /// Compare both poses in the fixed sheet, including the tinted mantle behind the knight.
+    /// Use the long pixel axis because Simulator captures can have a portrait EXIF orientation.
+    private func checkAlignment(_ capture: XCUIScreenshot, width: CGFloat) throws {
+        let image = try XCTUnwrap(capture.image.cgImage)
+        let w = image.width, h = image.height
+        let context = try XCTUnwrap(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8,
+            bytesPerRow: w * 4, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)),
+            bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+        let center = max(w, h) / 2
+        let scale = Int((CGFloat(max(w, h)) / max(1, width)).rounded())
+        let gap = 148 * scale
+        let stride = w > h ? 4 : 4 * w
+        let palettes = [(29, 186, 255), (255, 223, 33), (216, 207, 125)]
+        guard scale > 0, center >= 304 * scale else { return XCTFail("Unexpected capture dimensions") }
+        func color(_ i: Int) -> Int {
+            let r = Int(bytes[i]), g = Int(bytes[i+1]), b = Int(bytes[i+2])
+            guard g > 160 else { return 0 }
+            for (k, rgb) in palettes.enumerated() where abs(r - rgb.0) < 12 &&
+                abs(g - rgb.1) < 12 && abs(b - rgb.2) < 12 { return k + 1 }
+            return 0
+        }
+        for x0 in [center - 304 * scale, center + 8 * scale] {
+            var union = [0,0,0,0], intersection = [0,0,0,0]
+            for x in x0..<(x0 + gap) {
+                for y in 0..<min(w, h) {
+                    let offset = w > h ? (y * w + x) * 4 : (x * w + y) * 4
+                    let a = color(offset), b = color(offset + gap * stride)
+                    union[a] += 1
+                    if a == b { intersection[a] += 1 } else { union[b] += 1 }
+                }
+            }
+            for k in 1...3 {
+                XCTAssertGreaterThan(union[k], 200, "Missing palette \(palettes[k-1])")
+                // Allow the renderers to round nearest-neighbor edges differently.
+                XCTAssertGreaterThan(Double(intersection[k]) / Double(max(1, union[k])), 0.85,
+                                     "SpriteKit and SwiftUI disagree for \(palettes[k-1])")
+            }
+        }
+        withExtendedLifetime(context) {}
     }
 
     private func waitForMeters(_ march: XCUIElement, in range: ClosedRange<Int>) {

@@ -33,10 +33,8 @@ final class KnightEffects {
             let texture: SKTexture?
             if effect.layer == .echo {
                 texture = art.sweep(effect.item, frame: effect.frame, echo: true)
-            } else if let name = WardrobeArt.texture(effect.item, frame: effect.frame) {
-                texture = art.cell(name, index: effect.frame, count: WardrobeArt.frameCount(effect.item))
             } else {
-                texture = nil
+                texture = art.particle(effect.item, frame: effect.frame)
             }
             guard let texture else { continue }
             if node.parent !== parent {
@@ -52,9 +50,6 @@ final class KnightEffects {
             node.xScale = CGFloat(effect.facing)
             node.zPosition = effect.layer.depth
             node.alpha = effect.opacity
-            let tint = isEcho ? nil : WardrobeArt.tint(effect.item)
-            node.color = tint ?? .white
-            node.colorBlendFactor = tint == nil ? 0 : 1
             node.isHidden = false
         }
     }

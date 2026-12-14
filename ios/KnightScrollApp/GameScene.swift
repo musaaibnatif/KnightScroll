@@ -597,10 +597,21 @@ final class GameArt {
         return texture
     }
 
+    func particle(_ item: Cosmetic, frame: Int) -> SKTexture? {
+        cachedTexture(TownPixels.particleKey(item, frame: frame)) {
+            TownPixels.particle(item, frame: frame)
+        }
+    }
+
     func sweep(_ blade: Cosmetic, frame: Int, echo: Bool = false) -> SKTexture? {
-        let key = TownPixels.sweepKey(blade, frame: frame, echo: echo)
+        cachedTexture(TownPixels.sweepKey(blade, frame: frame, echo: echo)) {
+            TownPixels.sweep(blade, frame: frame, echo: echo)
+        }
+    }
+
+    private func cachedTexture(_ key: String, image makeImage: () -> UIImage?) -> SKTexture? {
         if let existing = textures[key] { return existing }
-        guard let image = TownPixels.sweep(blade, frame: frame, echo: echo) else { return nil }
+        guard let image = makeImage() else { return nil }
         let texture = SKTexture(image: image)
         texture.filteringMode = .nearest
         textures[key] = texture

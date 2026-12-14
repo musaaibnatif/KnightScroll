@@ -84,6 +84,33 @@ enum TownPixels {
         return colored
     }
 
+    static func particleKey(_ item: Cosmetic, frame: Int) -> String {
+        "particle-\(item.rawValue)-\(frame)"
+    }
+
+    /// SpriteKit's colorBlendFactor multiplies the original hues. Bake the same
+    /// alpha-only tint once for both views so blue sparks can turn fully gold.
+    static func particle(_ item: Cosmetic, frame: Int) -> UIImage? {
+        let key = particleKey(item, frame: frame) as NSString
+        if let cached = cache.object(forKey: key) { return cached }
+        let crop = CGRect(x: frame * 32, y: 0, width: 32, height: 32)
+        guard item.slot != .blade, let name = WardrobeArt.texture(item, frame: frame),
+              let cell = image(name, crop: crop) else { return nil }
+        guard let tint = WardrobeArt.tint(item) else { return cell }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        format.preferredRange = .standard
+        let result = UIGraphicsImageRenderer(size: cell.size, format: format).image { renderer in
+            cell.draw(at: .zero)
+            renderer.cgContext.setBlendMode(.sourceIn)
+            renderer.cgContext.setFillColor(tint.cgColor)
+            renderer.cgContext.fill(CGRect(origin: .zero, size: cell.size))
+        }
+        cache.setObject(result, forKey: key)
+        return result
+    }
+
     static func image(_ name: String, crop: CGRect?) -> UIImage? {
         let key = (name + (crop.map { NSCoder.string(for: $0) } ?? "")) as NSString
         if let cached = cache.object(forKey: key) { return cached }
@@ -262,9 +289,8 @@ struct KnightPortrait: View {
             if let image = TownPixels.sweep(effect.item, frame: effect.frame, echo: true) {
                 actorImage(image, x: effect.x, y: effect.y, facing: effect.facing)
             }
-        } else if let name = WardrobeArt.texture(effect.item, frame: effect.frame) {
-            let crop = CGRect(x: effect.frame * 32, y: 0, width: 32, height: 32)
-            TownSprite(name: name, crop: crop, tint: WardrobeArt.tint(effect.item))
+        } else if let image = TownPixels.particle(effect.item, frame: effect.frame) {
+            Image(uiImage: image).resizable().interpolation(.none)
                 .frame(width: effect.height * scale, height: effect.height * scale)
                 .scaleEffect(x: CGFloat(effect.facing), y: 1)
                 .position(x: originX + effect.x * scale, y: Self.baseline - effect.y * scale)
