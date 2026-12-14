@@ -139,8 +139,7 @@ private struct GameScreen: View {
             GameCanvas(game: game, active: scenePhase == .active && game.phase == .playing
                        && game.run.crossings.isEmpty && !game.adBusy, highRefresh: game.highRefreshEnabled)
                 .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
-            if (game.phase == .title && (showSettings || !game.simpleControls)) ||
-                (game.phase == .town && !game.simpleControls) {
+            if game.phase == .title && (showSettings || !game.simpleControls) {
                 TownBackdrop(kingdom: game.kingdom)
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
@@ -452,6 +451,7 @@ private struct GameCanvas: UIViewRepresentable {
 private final class RoadView: SKView {
     weak var game: GameCoordinator?
     private var highRefresh = false
+    private var active = false
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -459,6 +459,7 @@ private final class RoadView: SKView {
         center.removeObserver(self, name: .NSProcessInfoPowerStateDidChange, object: nil)
         center.removeObserver(self, name: ProcessInfo.thermalStateDidChangeNotification, object: nil)
         guard window != nil else { isPaused = true; return }
+        isPaused = !active
         center.addObserver(self, selector: #selector(budgetChanged), name: .NSProcessInfoPowerStateDidChange, object: nil)
         center.addObserver(self, selector: #selector(budgetChanged), name: ProcessInfo.thermalStateDidChangeNotification, object: nil)
         budgetChanged()
@@ -474,8 +475,12 @@ private final class RoadView: SKView {
     }
 
     func configure(active: Bool, highRefresh: Bool) {
+        let changed = self.highRefresh != highRefresh || self.active != active
         self.highRefresh = highRefresh
-        if isPaused == active { isPaused = !active }
+        self.active = active
+        let shouldPause = !active || window == nil
+        guard changed || isPaused != shouldPause else { return }
+        isPaused = shouldPause
         applyRate()
     }
 

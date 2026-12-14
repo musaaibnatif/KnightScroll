@@ -114,13 +114,14 @@ enum TownPixels {
     static func image(_ name: String, crop: CGRect?) -> UIImage? {
         let key = (name + (crop.map { NSCoder.string(for: $0) } ?? "")) as NSString
         if let cached = cache.object(forKey: key) { return cached }
-        guard let path = Bundle.main.path(forResource: name, ofType: "png", inDirectory: "GameAssets"),
-              let source = UIImage(contentsOfFile: path) else { return nil }
         let result: UIImage
         if let crop {
-            guard let tile = source.cgImage?.cropping(to: crop) else { return nil }
+            // Reuse the same sheet as SpriteKit, even on a cell's first frame.
+            guard let tile = image(name, crop: nil)?.cgImage?.cropping(to: crop) else { return nil }
             result = UIImage(cgImage: tile)
         } else {
+            guard let path = Bundle.main.path(forResource: name, ofType: "png", inDirectory: "GameAssets"),
+                  let source = UIImage(contentsOfFile: path) else { return nil }
             result = source
         }
         cache.setObject(result, forKey: key)
