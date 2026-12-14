@@ -52,6 +52,20 @@ extension GameSession {
             guard player.canMove, player.cooldownTicks <= 12,
                   (fast ? 155...280 : 60...220).contains(dx),
                   foe.action != .windup || foe.actionTicks <= 12 else { return nil }
+            // In mixed formations a late jump can carry the knight past the
+            // guard before the apex. Steering would then target the next foe.
+            if dx < (fast ? 230 : 150), enemies.contains(where: {
+                $0.health > 0 && $0.x > foe.x && $0.x < foe.x + 180 && road.canInteract(with: $0.id)
+            }) { return nil }
+            // A raised landing at the apex can ground the player before
+            // contact, turning the downward swing into a blocked one.
+            if !plan.practice {
+                let apexX = player.x + 140 + 6 * Double(min(14, buffTicks[.speed] ?? 0))
+                if sections.contains(where: { section in
+                    section.surfaces.contains { $0.oneWay && $0.y > player.y && $0.y < player.y + 76 &&
+                        $0.startX <= apexX && apexX <= $0.endX }
+                }) { return nil }
+            }
             return RunnerCue(targetID: foe.id, action: .jump)
         }
         if foe.rushing {

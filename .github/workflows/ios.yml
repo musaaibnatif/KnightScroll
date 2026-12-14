@@ -10,15 +10,24 @@ on:
       - 'ios/**'
       - '.github/workflows/ios.yml'
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Mac used to run the simulator checks
+        required: true
+        default: macos-15
+        type: choice
+        options:
+          - macos-15
+          - macos-15-intel
 
 permissions:
   contents: read
 
 jobs:
   tests:
-    # Keep a universal simulator build usable on both Apple silicon and Intel Macs.
-    runs-on: macos-15-intel
-    timeout-minutes: 60
+    # Use the native Apple silicon runner by default. Either host builds both slices.
+    runs-on: ${{ inputs.runner || 'macos-15' }}
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Test game rules

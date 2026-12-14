@@ -21,11 +21,11 @@ struct MarchHUD: View {
             ZStack {
                 VStack(spacing: 0) {
                     HStack(spacing: 5) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            VitalityGauge(health: game.run.health, simple: true)
-                            if let total = game.run.stars { charge(total) }
-                        }
-                        .frame(width: min(210, width * 0.21))
+                        VitalityGauge(health: game.run.health, simple: true)
+                            .frame(width: min(210, width * 0.21))
+                            .overlay(alignment: .bottomLeading) {
+                                if let total = game.run.stars { charge(total).offset(y: 21) }
+                            }
                         Spacer(minLength: 0)
                         ForEach(game.run.buffs, id: \.kind) { buff in
                             BuffTile(buff: buff, compact: true)
@@ -35,14 +35,14 @@ struct MarchHUD: View {
                     .overlay {
                         VStack(spacing: 0) {
                             Text("\(game.run.meters)m")
-                            .font(MarchStyle.font(22, relativeTo: .headline))
-                            .foregroundStyle(MarchStyle.parchment)
-                            .lineLimit(1).minimumScaleFactor(0.55)
-                            .shadow(color: MarchStyle.void, radius: 1, y: 2)
-                            .frame(maxWidth: width * 0.30)
-                            .accessibilityLabel("March")
-                            .accessibilityValue("\(game.run.meters)m")
-                            .accessibilityIdentifier("hud-march")
+                                .font(MarchStyle.font(22, relativeTo: .headline))
+                                .foregroundStyle(MarchStyle.parchment)
+                                .lineLimit(1).minimumScaleFactor(0.55)
+                                .shadow(color: MarchStyle.void, radius: 1, y: 2)
+                                .frame(maxWidth: width * 0.30)
+                                .accessibilityLabel("March")
+                                .accessibilityValue("\(game.run.meters)m")
+                                .accessibilityIdentifier("hud-march")
                             if !game.isPractice { fireTrack }
                         }
                     }
@@ -86,7 +86,8 @@ struct MarchHUD: View {
     }
 
     private func charge(_ total: Int) -> some View {
-        let filled = total == 0 ? 0 : (total - 1) % 3 + 1
+        let powered = game.run.buffs.contains { $0.kind == .damage }
+        let filled = total > 0 && total.isMultiple(of: 3) && powered ? 3 : total % 3
         return HStack(spacing: 3) {
             ForEach(0..<3, id: \.self) { index in
                 Image(systemName: index < filled ? "star.fill" : "star")

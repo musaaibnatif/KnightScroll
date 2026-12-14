@@ -32,10 +32,15 @@ final class EndlessRegressionTests: XCTestCase {
             let pick = fire.automaticChoice(reserved: game.plan?.reserved)
             XCTAssertTrue(game.chooseFire(pick.technique, heal: pick.heal, shield: pick.shield))
         }
-        let jump = game.player.grounded && game.enemies.contains {
+        let guardAhead = game.enemies.contains {
             $0.braced && game.road.canInteract(with: $0.id) && abs($0.x - game.player.x) < 120 &&
                 abs($0.y - game.player.y) < 80
         }
+        let takeoff = game.buffTicks[.speed] != nil ? 230.0 : 140.0
+        let arcAhead = game.roadStars.contains {
+            $0.id % 3 == 2 && abs($0.x - game.player.x - takeoff) <= 12
+        }
+        let jump = game.player.grounded && (guardAhead || arcAhead)
         game.step(GameInput(jump: jump, attack: true))
     }
 
@@ -80,6 +85,9 @@ final class EndlessRegressionTests: XCTestCase {
                 XCTAssertEqual(actual.enemies, expected.enemies, label)
                 XCTAssertEqual(actual.chests, expected.chests, label)
                 XCTAssertEqual(actual.pickups, expected.pickups, label)
+                XCTAssertEqual(actual.roadStars, expected.roadStars, label)
+                XCTAssertEqual(actual.starsCollected, expected.starsCollected, label)
+                XCTAssertEqual(actual.runnerCue, expected.runnerCue, label)
                 XCTAssertEqual(actual.buffTicks, expected.buffTicks, label)
                 XCTAssertEqual(actual.techniques, expected.techniques, label)
                 XCTAssertEqual(actual.journey, expected.journey, label)
@@ -102,6 +110,8 @@ final class EndlessRegressionTests: XCTestCase {
         var peakEnemies = 0
         var peakLoot = 0
         var peakKills = 0
+        var peakStars = 0
+        var previousStar = 0
         var crossings: Set<Crossing> = []
         let measureTicks = ProcessInfo.processInfo.environment["MEASURE_MARCH"] == "1"
         var costs: [UInt64] = []
@@ -111,6 +121,10 @@ final class EndlessRegressionTests: XCTestCase {
             let start = measureTicks ? DispatchTime.now().uptimeNanoseconds : 0
             advance(&game, choosing: lane)
             if measureTicks { costs.append(DispatchTime.now().uptimeNanoseconds - start) }
+            for case .progress(.star(let id)) in game.events {
+                XCTAssertGreaterThan(id, previousStar)
+                previousStar = id
+            }
             if let path = game.road.crossing { crossings.insert(path) }
             if let flame = game.fire {
                 fires += 1
@@ -124,10 +138,12 @@ final class EndlessRegressionTests: XCTestCase {
             peakEnemies = max(peakEnemies, game.enemies.count)
             peakLoot = max(peakLoot, game.chests.count + game.pickups.count)
             peakKills = max(peakKills, game.journey.kills.count)
+            peakStars = max(peakStars, game.roadStars.count)
         }
         let meters = Int(game.distance / GameSession.pointsPerMeter)
         print("March \(game.tick) ticks, \(meters) m, \(fires) fires, " +
               "peaks \(peakEnemies) enemies, \(peakLoot) loot, \(peakKills) tracked kills")
+        print("Collected \(game.starsCollected) stars, peak \(peakStars) in memory")
         if measureTicks {
             costs.sort()
             print("Core tick nanoseconds p50=\(costs[ticks/2]) p95=\(costs[ticks*95/100]) " +
@@ -139,6 +155,8 @@ final class EndlessRegressionTests: XCTestCase {
         XCTAssertLessThanOrEqual(peakEnemies, 12)
         XCTAssertLessThanOrEqual(peakLoot, 12)
         XCTAssertLessThanOrEqual(peakKills, RoadState.sectionsPerDistrict * 3)
+        XCTAssertGreaterThan(game.starsCollected, 100)
+        XCTAssertLessThanOrEqual(peakStars, 6)
     }
 
     func testTwentyFreshStartsResetTransientStateAndReplayTheOpening() throws {
@@ -154,6 +172,7 @@ final class EndlessRegressionTests: XCTestCase {
             XCTAssertTrue(game.techniques.isEmpty)
             XCTAssertTrue(game.buffTicks.isEmpty)
             XCTAssertEqual(game.journey.fires, 0)
+            XCTAssertEqual(game.starsCollected, 0)
             XCTAssertFalse(game.road.onFerry)
             for _ in 0..<1800 { advance(&game, choosing: .ferry) }
             if let first {

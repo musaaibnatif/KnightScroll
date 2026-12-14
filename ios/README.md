@@ -12,7 +12,7 @@ The game saves the kingdom, outfits, control preference and records locally. Del
 
 ## First run
 
-New players get **Auto-run**. Existing players can switch it on from the title’s **Settings** gear. Active playtest participants must leave their study to change modes. Settings during a pause let you adjust sound, haptics and effects without changing the current controls.
+New players get **Auto-run**. Existing players can switch it on from the title’s **Settings** gear. Active playtest participants must leave their study to change modes. Settings during a pause let you adjust sound, haptics and effects without changing the current controls. On ProMotion screens, **120 FPS** is optional. The default is 60. Low Power Mode and serious thermal pressure restore the 60 FPS request. Controls, combat and rewards use the same 60 ticks per second in either mode.
 
 - **Play** goes straight to the road. Tap **Hit** to swing and **Jump** to leap. The knight faces nearby threats. Hold Hit for repeated swings if you want.
 - The first skeleton and low cart are safe places to try the controls. Wait three seconds to see a demonstration. A demonstration spends nothing and never plays the encounter for you.
@@ -29,9 +29,15 @@ At a fork near 33 m the game waits for a tap. Where there is only one path, the 
 
 Crossing effects last ten seconds of play. Supplies are capped at the cost of all five projects. The first crossing can pay the first fire’s supply early.
 
+## Things to chase
+
+- **Stars** appear in arcs between fights. Start a jump just before the first star. If Speed is active, jump a little earlier. Three stars in one run give ten seconds of double damage and restore up to six health. A new charge refreshes the timer. Missed stars leave your partial charge intact.
+- **The flame** under the distance counter marks the next watchfire. Its bar fills as you run. The first fire is at 120 m.
+- **The crown** marks your best distance on the title and on the road. Beat it to earn a crown beside your new record on the results screen. Again starts a fresh opening and includes any projects just built in Town.
+
 ## Enemies
 
-The windup bar warns of an attack. Strike during recovery to counter. Jump over a braced guard for an assisted falling strike. Elites can block the lane until defeated or passed with Speed. **Town → Practice** offers repeatable drills without changing records or giving rewards.
+The windup bar warns of an attack. In Auto-run an arrow or sword over a foe lights the matching button when a jump or hit can help. Strike during recovery to counter. Jump over a braced guard for an assisted falling strike. Elites can block the lane until defeated or passed with Speed. **Town → Practice** offers repeatable drills without changing records, reserved techniques or rewards.
 
 | Enemy | Warning | Response |
 | --- | --- | --- |
@@ -43,7 +49,7 @@ The windup bar warns of an attack. Strike during recovery to counter. Jump over 
 
 Each 480 m district has fires at 120, 300 and 480 m. In Auto-run, the first fire honors an available Forge reservation. Otherwise the fire heals up to 25 if hurt, adds an offered technique in a free slot, grants an earned captain shield or continues, in that order. Two skills fit at once. No skill is silently replaced. Falcon rebounds from a descending guard break, Iron Oath guards after a counter, and Reaper heals on a cleave.
 
-The first fire automatically equips **Moonsteel** for a blue swing. Break three guards from above with Moonsteel equipped for a spark, then defeat a captain for an echo. Every three fires across runs earn a **Forge Seal** while there are still pieces to collect.
+The first fire unlocks **Moonsteel** for a blue swing and equips it if your blade slot is empty. Break three guards from above with Moonsteel equipped for a spark, then defeat a captain for an echo. Every three fires and every 18 stars across runs each earn a **Forge Seal** while there are still pieces to collect. Both counters advance independently, so you can earn looks before you reach the first fire.
 
 1. Open **Town → Looks**. Tap a colored arc to try on a whole set. Tap a piece to see it with your current outfit.
 2. Choose **Surprise** to see up to three distinct, unowned suggestions selected uniformly from the remaining pieces. With N pieces left, each has probability min(3, N) / N of appearing. The selection stays until a claim, even across launches.
@@ -65,10 +71,11 @@ Run these commands from the repository root.
 
 ```sh
 swift test --package-path ios
-swift test --package-path ios -c release
+MEASURE_MARCH=1 swift test --package-path ios -c release
 python3 ios/Tools/generate_actor_assets.py --check
+python3 ios/Tools/check_game_assets.py
 ```
 
-The asset check uses Pillow. Xcode’s **Product → Test** runs iOS interaction tests. GitHub Actions checks the controls, town, crossings and rewards on more than one screen size, builds an unsigned Release device target and packages the simulator app. Before release, test with real players on devices, including with sound off, Reduce Motion and VoiceOver. A simulator build cannot be installed on a physical iPhone.
+The asset checks use Pillow and fontTools. To verify a built package, pass `--simulator-zip path/to/KnightScroll-Simulator.zip` to the last command. Xcode’s **Product → Test** runs iOS interaction tests. GitHub Actions checks the controls, town, crossings and rewards on multiple screen sizes, builds an unsigned Release device target and packages the simulator app. See [Quality checks](QUALITY.md) for the remaining hardware and playtest checks. A simulator build cannot be installed on a physical iPhone.
 
 Normal launches exclude ad offers, ad SDK startup and new study enrollment, even in manual mode. The legacy SDK packages remain linked for QA. The debug-only `-ui-test-classic` launch argument enables the legacy test harness. Existing enrollees can leave through Settings. See the [test documentation](PLAYTEST.md) and [asset credits](GREYWATCH_ASSETS.md). Review third-party dependencies, privacy disclosures, parental controls and the age rating before offering this build in Apple’s Kids Category.

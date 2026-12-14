@@ -134,6 +134,7 @@ final class GameScene: SKScene {
     private var layers: [ParallaxLayer] = []
     private var starNodes: [Int: SKSpriteNode] = [:]
     private let actionCue = SKSpriteNode()
+    private var displayedCue: RunnerCue?
     private var personalBest = 0
     private var recordMarker: SKNode?
 
@@ -455,7 +456,8 @@ final class GameScene: SKScene {
     // One shared cue follows its fighter through both 60 and 120 Hz samples.
     // Never play a demonstration pose in combat or mask a dangerous windup.
     private func drawCue() {
-        guard let cue = session.runnerCue, let target = fighterNodes[cue.targetID] else {
+        displayedCue = session.runnerCue
+        guard let cue = displayedCue, let target = fighterNodes[cue.targetID] else {
             actionCue.removeFromParent()
             return
         }
@@ -673,10 +675,11 @@ final class GameScene: SKScene {
                                stars: session.starsCollected > 0 || session.roadStars.contains(where: {
                                    (0...600).contains($0.x - session.player.x)
                                }) ? session.starsCollected : nil,
-                               cue: session.runnerCue?.action,
+                               cue: displayedCue?.action,
                                firstFork: session.road.crossing == nil, fires: session.journey.fires,
                                health: session.player.health, defeat: defeat, buffs: buffs,
-                               strikeHint: session.strikeHint, cooldownReady: session.player.cooldownTicks == 0 && [.idle, .run, .jump].contains(session.player.action),
+                               strikeHint: !simple && session.strikeHint,
+                               cooldownReady: session.player.cooldownTicks == 0 && [.idle, .run, .jump].contains(session.player.action),
                                kills: session.kills, demo: demo, lessonComplete: session.lessonComplete,
                                crossings: session.crossingOptions)
         if status != previousStatus {

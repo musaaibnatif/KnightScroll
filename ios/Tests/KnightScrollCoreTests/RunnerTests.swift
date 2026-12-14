@@ -141,7 +141,7 @@ final class RunnerTests: XCTestCase {
     }
 
     func testPromptsIgnoreLessonsOtherLanesAndUnavailableActions() throws {
-        let guardEnemy = Fighter(id: 3, x: 290, role: .sentry)
+        let guardEnemy = Fighter(id: 3, x: 270, role: .sentry)
         var lesson = try game(learning: true)
         lesson.enemies = [guardEnemy]
         XCTAssertNil(lesson.runnerCue)
@@ -151,6 +151,15 @@ final class RunnerTests: XCTestCase {
         var run = try game()
         run.enemies = [guardEnemy]
         XCTAssertEqual(run.runnerCue?.action, .jump)
+        run.buffTicks[.speed] = GameSession.buffDuration
+        run.enemies.append(Fighter(id: 4, x: 375))
+        XCTAssertNil(run.runnerCue, "A fast jump would overshoot and retarget the second foe")
+        run.buffTicks.removeAll()
+        XCTAssertEqual(run.runnerCue?.targetID, guardEnemy.id)
+        run.enemies.removeLast()
+        var ramp = try game(opening: .sentry)
+        ramp.enemies = [guardEnemy]
+        XCTAssertNil(ramp.runnerCue, "A higher step can land the knight before contact")
         run.enemies[0].y = 108
         XCTAssertNil(run.runnerCue)
         run.enemies = [Fighter(id: 14, x: 290, role: .sentry)]

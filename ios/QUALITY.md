@@ -1,0 +1,40 @@
+# KnightScroll release checks
+
+The app uses SpriteKit for the road, SwiftUI for Town and a UIKit view for simultaneous thumb input. Test the same checkout that will be distributed. The [README](README.md) has build and verification commands.
+
+## Automated coverage
+
+| Area | What to look for | Where to check |
+| --- | --- | --- |
+| Art and sound | All 109 original actor frames and seven strips match the source and masks. Check every PNG, catalog icon, font registration and seven sound cues. Compare the packaged resources byte for byte. | `generate_actor_assets.py --check`, `check_game_assets.py --simulator-zip` |
+| Appearance | Active color stays on the original blade sweep. Preview and gameplay share the pivot, direction, layer order and timing. Held frames cannot repeat landing marks. | `SweepMaskTests`, `KnightAppearanceTests`, `KnightEffectEventsTests`, the alignment capture in `testSimpleSealChoices` |
+| Home and results | The knight's boots meet the platform and the pose stays centered. Town shows repairs and the return screen keeps both original earnings after shopping. | Stage pixel checks in `testSimpleFirstRun` and `testSimpleResultsAndBuilding`, plus `MarchReceiptTests` |
+| Controls | The cart still teaches Jump while Hit is held. A watchfire keeps a held swing. A real interruption cancels the contact. Paths accept their sign and the visible landmark. | `RunnerTests`, `CrossingLayoutTests`, `CrossingTests`, held-input and crossing UI tests |
+| Gameplay | A tap during an indicated window can break the guard, evade a rush or return the projectile. Practice is separate from rewards and reservations. | `RunnerTests`, `CreatureCombatTests`, `BattleTests`, Forge and Bestiary UI tests |
+| Star trails | One jump through each arc works with and without Speed. A partial charge survives fires. A revive or reversal cannot collect a star twice. Both the HUD and Looks reflect the result. | `StarTrailTests`, `StarWalletTests`, `testJumpTrailAwardsAndTownProgress` |
+| Progress | Legacy saves, duplicate events, completed collections, damaged records, primary and backup recovery, stable seal choices and spending after a run. | `KingdomRecoveryTests`, `CollectionTests`, `GreywatchTests`, `StarWalletTests` |
+| Endless play | Compare identical inputs at 20, 30, 60 and 120 display updates per second. Check 20 restarts and 108,000 simulation ticks with bounded scene data. | `PresentationTests`, `EndlessRegressionTests` |
+
+## Reproduce the endurance run
+
+From the project root, run the following in a clean, optimized build.
+
+```sh
+MEASURE_MARCH=1 swift test --package-path ios -c release --filter EndlessRegressionTests
+```
+
+The 30-minute scenario uses seed 41, restored buildings, rotating paths, held attacks and jumps for stars and guards. It grants invulnerability so a single defeat cannot cut short the streaming test. The shorter replay tests retain ordinary damage. The endurance run covered 10,960 m, 68 watchfires and 265 stars. The highest simultaneous counts were five enemies, three chests and pickups combined, six stars and eleven tracked kills in one district.
+
+One Swift 6.0.3 Linux Release run measured 1.68 µs median, 2.41 µs at the 95th percentile and 3.44 µs at the 99th percentile per simulated step including input selection. This measures CPU rules only. The test excludes rendering, audio, saving and real touch latency.
+
+## Sign-off on physical devices
+
+Use an older supported iPhone, a ProMotion iPhone and an iPad. Record the device, OS, build, thermal state and settings for each pass.
+
+1. Open the scheme's Profile action in Xcode. Add `-profile-road` to its launch arguments and run a Release build with Instruments. Inspect Points of Interest alongside Game Performance, Time Profiler and Allocations. The signposts include art load, march start, road update, button presses and attack or jump onset.
+2. Start at 60 FPS. Repeat with 120 FPS selected on ProMotion. Check frame pacing against 16.67 ms and 8.33 ms respectively at normal temperature. Record frame-time percentiles, hitches and resident memory. Repeat after 20 restarts and at least 30 minutes of play. Inspect the heaviest parts of the road, the first use of a cosmetic, ferry transitions and quick Town returns.
+3. Compare actor placement on both landscape sides. Check the camera at the start and while retreating. Inspect the sail, bridge, fireball and the knight's feet during camera changes. Verify no stale highlights or missing inputs after a pause, screen lock or Control Center interruption.
+4. Confirm 120 FPS is hidden on a 60 Hz screen. Toggle Low Power Mode and confirm that the request returns to 60. iOS retains control of the actual refresh rate. Check that covered menus, paused scenes and route selections stop rendering the road.
+5. Play with Reduce Motion, larger type, VoiceOver and the silent switch. Verify the two-thumb layout, route labels, sounds and haptics independently. Ask a new player to rescue the crew, choose a route, catch stars, find their first reward and restart without coaching. Record where they hesitate.
+
+Keep the ad and research fixtures confined to QA. The normal game launches without them. App Store distribution also needs signing, privacy and asset-license review on the final build.
