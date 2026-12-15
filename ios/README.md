@@ -62,7 +62,9 @@ There are six themes and 18 pieces including Moonsteel. The other 17 can all be 
 
 - The Market can send a parcel from a successful bridge or cleared ferry crossing. Deliver it to fire two for a ration in the next guarded chest.
 - The Forge offers practice and technique reservations. Completing a district’s three fires in one march restores it. The Outer Wall, Gatehouse and Crypt have different terrain and encounters. Town’s **…** opens the detailed ledger and routes.
-- The Keep unlocks High Road and River Guard. Escort the convoy and defeat the rooftop captain, or defend two ferries, then light all three fires for a banner. The Keep tracks six district and charter combinations.
+- In Auto-run, open **Town → Keep** to see all six banners. Choose one and press **Play**. A flag marks the crossing you need. **Free run** starts in the chosen district without a banner goal. Backing out leaves your previous choice intact.
+- **High Road** takes the bridge. Defeat the sentry and rooftop captain. Hit keeps you in range after a jump or dodge, and releasing through recovery lets you move on. **River Guard** takes both ferries. Clear each deck before it docks. Reach the third fire at 480 m to win the banner. The rest of the march stays open for a distance record.
+- The Keep tracks each banner’s best distance. Earned banners hang over their gates. To unlock a district for selection, light its three fires during one march.
 - For the original four controls, switch **Auto-run** off at the title. Use Left and Right to move, Jump to leap and Strike to swing. Jump right onto the bridge or left at the post to board a ferry. Fires pause for choices. **Retry** repeats the previous road. **March from gate** includes new buildings. In the classic Armory each draw grants a random remaining item, with a direct pick on openings three and six.
 
 ## Verification and release

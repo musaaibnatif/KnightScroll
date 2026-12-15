@@ -125,7 +125,9 @@ final class CrossingTests: XCTestCase {
                 XCTAssertTrue(game.chooseFire(nil))
                 XCTAssertEqual(game.crossingOptions, [.street, .ferry])
             }
+            XCTAssertEqual(game.bannerRoute, .ferry)
             XCTAssertTrue(game.selectCrossing(.ferry))
+            XCTAssertNil(game.bannerRoute)
             XCTAssertFalse(game.selectCrossing(.street))
             XCTAssertTrue(game.road.onFerry)
             var observed = Set<Int>()
@@ -156,6 +158,7 @@ final class CrossingTests: XCTestCase {
         game.player.x = RoadState.districtWidth + RoadState.firstPost - 5
         for _ in 0..<60 where game.crossingOptions.isEmpty { game.step(GameInput()) }
         XCTAssertEqual(game.crossingOptions, [.bridge, .street, .ferry])
+        XCTAssertNil(game.bannerRoute, "A completed charter must never steer the next district")
     }
 
     func testAutomaticFirePrioritizesReservationThenHealingThenFreeSlotsThenCaptainShield() throws {

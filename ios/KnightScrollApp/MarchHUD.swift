@@ -34,16 +34,26 @@ struct MarchHUD: View {
                     }
                     .overlay {
                         VStack(spacing: 0) {
-                            Text("\(game.run.meters)m")
-                                .font(MarchStyle.font(22, relativeTo: .headline))
-                                .foregroundStyle(MarchStyle.parchment)
-                                .lineLimit(1).minimumScaleFactor(0.55)
-                                .shadow(color: MarchStyle.void, radius: 1, y: 2)
-                                .frame(maxWidth: width * 0.30)
-                                .accessibilityLabel("March")
-                                .accessibilityValue("\(game.run.meters)m")
-                                .accessibilityIdentifier("hud-march")
-                            if !game.isPractice { fireTrack }
+                            if game.isPractice {
+                                Text(game.run.detail)
+                                    .font(MarchStyle.font(15, relativeTo: .headline))
+                                    .foregroundStyle(MarchStyle.bright)
+                                    .lineLimit(2).minimumScaleFactor(0.7)
+                                    .shadow(color: MarchStyle.void, radius: 1, y: 2)
+                                    .frame(maxWidth: width * 0.40)
+                                    .accessibilityIdentifier("practice-tip")
+                            } else {
+                                Text("\(game.run.meters)m")
+                                    .font(MarchStyle.font(22, relativeTo: .headline))
+                                    .foregroundStyle(MarchStyle.parchment)
+                                    .lineLimit(1).minimumScaleFactor(0.55)
+                                    .shadow(color: MarchStyle.void, radius: 1, y: 2)
+                                    .frame(maxWidth: width * 0.30)
+                                    .accessibilityLabel("March")
+                                    .accessibilityValue("\(game.run.meters)m")
+                                    .accessibilityIdentifier("hud-march")
+                                fireTrack
+                            }
                         }
                     }
                     Spacer(minLength: 0)
@@ -122,6 +132,7 @@ struct MarchHUD: View {
                 .position(x: marker.midX, y: marker.midY)
         }
         let bonus: PickupKind? = game.run.firstFork ? option.bonus : nil
+        let bannerRoute = game.scene.bannerRoute == option
         Button { game.cross(option) } label: {
             HStack(spacing: 5) {
                 switch option {
@@ -144,10 +155,20 @@ struct MarchHUD: View {
             .padding(.horizontal, 9)
             .frame(width: panel.width, height: height)
             .background { MarchPanel() }
+            .overlay(alignment: .topTrailing) {
+                if bannerRoute {
+                    Image(systemName: "flag.fill")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(MarchStyle.bright)
+                        .shadow(color: MarchStyle.void, radius: 1, y: 2)
+                        .padding(6)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(option.rawValue.capitalized)
+        .accessibilityValue(bannerRoute ? "Banner route" : "")
         .accessibilityHint(game.run.firstFork ? option.bonusHint : "")
         .accessibilityIdentifier("crossing-" + option.rawValue)
         .position(x: panel.midX, y: panel.midY)

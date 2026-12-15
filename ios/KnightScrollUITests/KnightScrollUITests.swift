@@ -209,9 +209,24 @@ final class KnightScrollUITests: XCTestCase {
 
     func testSimpleCrossing() {
         let app = launch(["-ui-test-town", "-ui-test-crossing"], simple: true)
-        app.buttons["play"].tap()
+        app.buttons["kingdom"].tap()
+        app.buttons["project-keep"].tap()
+        XCTAssertTrue(app.buttons["banner-free"].waitForExistence(timeout: 4))
+        XCTAssertEqual(app.buttons["banner-wall-highRoad"].value as? String, "Won")
+        for district in ["wall", "gatehouse", "crypt"] {
+            for goal in ["highRoad", "riverGuard"] {
+                XCTAssertTrue(app.buttons["banner-" + district + "-" + goal].isHittable)
+            }
+        }
+        app.buttons["banner-crypt-riverGuard"].tap()
+        XCTAssertTrue(app.buttons["banner-crypt-riverGuard"].isSelected)
+        XCTAssertTrue(app.staticTexts["banner-goal"].label.contains("both ferries"))
+        attachScreenshot("Keep — six banner goals", app: app)
+        app.buttons["banner-play"].tap()
         let ferry = app.buttons["crossing-ferry"]
         XCTAssertTrue(ferry.waitForExistence(timeout: 5))
+        XCTAssertEqual(ferry.value as? String, "Banner route")
+        XCTAssertNotEqual(app.buttons["crossing-bridge"].value as? String, "Banner route")
         XCTAssertFalse(app.buttons["control-hit"].exists)
         XCTAssertFalse(app.buttons["control-jump"].exists)
         let march = app.descendants(matching: .any)["hud-march"].firstMatch
@@ -262,7 +277,9 @@ final class KnightScrollUITests: XCTestCase {
     }
 
     func testSimpleSealChoices() throws {
-        let app = launch(["-ui-test-town"], simple: true)
+        let app = launch(["-ui-test-town", "-ui-test-stage"], simple: true)
+        XCTAssertTrue(app.buttons["kingdom"].waitForExistence(timeout: 5))
+        try checkStage(attachScreenshot("Greywatch — restored home", app: app))
         app.buttons["kingdom"].tap()
         func reveal() -> [String] {
             app.buttons["town-looks"].tap()
@@ -327,6 +344,15 @@ final class KnightScrollUITests: XCTestCase {
         let edge = try XCTUnwrap(trim.min { abs($0 - height / 2) < abs($1 - height / 2) },
                                  "Missing platform trim")
         let inward = edge < height / 2 ? 1 : -1
+        // The safe area protects buttons, but the platform must extend below
+        // the home indicator and all the way to the left and right edges.
+        for x in [width / 64, width - 1 - width / 64] {
+            XCTAssertTrue(matches(x, edge, 104, 93, 78), "Platform trim ends early at x=\(x)")
+        }
+        let bottom = inward > 0 ? height / 64 : height - 1 - height / 64
+        for x in [width / 4, 3 * width / 4] {
+            XCTAssertTrue(matches(x, bottom, 24, 22, 30), "Backdrop leaks below floor at x=\(x)")
+        }
         let center = width / 2
         let region = (center - width / 20)...(center + width / 20)
         for offset in -4...8 {
@@ -512,6 +538,21 @@ final class KnightScrollUITests: XCTestCase {
             app.buttons["pause"].tap()
             app.buttons["End run"].tap()
         }
+    }
+
+    func testSimplePracticeKeepsOneTipOnScreen() {
+        let app = launch(["-ui-test-town", "-ui-test-bestiary"], simple: true)
+        app.buttons["kingdom"].tap()
+        app.buttons["town-practice"].tap()
+        app.buttons["drill-mage"].tap()
+        let tip = app.staticTexts["practice-tip"]
+        XCTAssertTrue(tip.waitForExistence(timeout: 4))
+        XCTAssertEqual(tip.label, "Hit the fireball back")
+        XCTAssertTrue(app.windows.firstMatch.frame.contains(tip.frame))
+        XCTAssertFalse(tip.frame.intersects(app.buttons["pause"].frame))
+        XCTAssertFalse(tip.frame.intersects(app.descendants(matching: .any)["hud-vitality"].firstMatch.frame))
+        XCTAssertFalse(app.descendants(matching: .any)["hud-march"].firstMatch.exists)
+        attachScreenshot("Practice — returning the fireball", app: app)
     }
 
     func testHeldStrikeEarnsValorThroughTheTouchControls() {

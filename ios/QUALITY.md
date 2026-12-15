@@ -8,12 +8,17 @@ The app uses SpriteKit for the road, SwiftUI for Town and a UIKit view for simul
 | --- | --- | --- |
 | Art and sound | All 109 original actor frames and seven strips match the source and masks. Check every PNG, catalog icon, font registration and seven sound cues. Compare the packaged resources byte for byte. | `generate_actor_assets.py --check`, `check_game_assets.py --simulator-zip` |
 | Appearance | Active color stays on the original blade sweep. Preview and gameplay share the pivot, direction, layer order and timing. Held frames cannot repeat landing marks. | `SweepMaskTests`, `KnightAppearanceTests`, `KnightEffectEventsTests`, the alignment capture in `testSimpleSealChoices` |
-| Home and results | The knight's boots meet the platform and the pose stays centered. Town shows repairs and the return screen keeps both original earnings after shopping. | Stage pixel checks in `testSimpleFirstRun` and `testSimpleResultsAndBuilding`, plus `MarchReceiptTests` |
+| Home and results | The knight's boots meet the platform and the pose stays centered. The floor reaches both sides and the bottom on the title, restored home and results screens. The return screen keeps original earnings after shopping. | Stage pixel checks in `testSimpleFirstRun`, `testSimpleSealChoices` and `testSimpleResultsAndBuilding`, plus `MarchReceiptTests` |
 | Controls | The cart still teaches Jump while Hit is held. A watchfire keeps a held swing. A real interruption cancels the contact. Paths accept their sign and the visible landmark. | `RunnerTests`, `CrossingLayoutTests`, `CrossingTests`, held-input and crossing UI tests |
 | Gameplay | A tap during an indicated window can break the guard, evade a rush or return the projectile. Practice is separate from rewards and reservations. | `RunnerTests`, `CreatureCombatTests`, `BattleTests`, Forge and Bestiary UI tests |
 | Star trails | One jump through each arc works with and without Speed. A partial charge survives fires. A revive or reversal cannot collect a star twice. Both the HUD and Looks reflect the result. | `StarTrailTests`, `StarWalletTests`, `testJumpTrailAwardsAndTownProgress` |
 | Progress | Legacy saves, duplicate events, completed collections, damaged records, primary and backup recovery, stable seal choices and spending after a run. | `KingdomRecoveryTests`, `CollectionTests`, `GreywatchTests`, `StarWalletTests` |
+| Keep | Unlock the six goals through normal play. Selecting a banner marks its crossing, clearing both goals pays at fire three and skipping the route cannot grant a banner. | `EndlessRegressionTests`, `CrossingTests`, `testSimpleCrossing` |
 | Endless play | Compare identical inputs at 20, 30, 60 and 120 display updates per second. Check 20 restarts and 108,000 simulation ticks with bounded scene data. | `PresentationTests`, `EndlessRegressionTests` |
+
+## Reproduce progression from a clean save
+
+`swift test --package-path ios --filter testNewSaveCanEarnEveryBannerAndLookThroughPlay` starts with an empty user defaults suite. The runner holds Hit, responds to jump cues after nine ticks, jumps for stars and follows the marked routes. Damage and the original sprite collision masks are active. Every reward comes from gameplay events. The test builds affordable projects, redeems earned seals, then saves and reloads after each march. It checks all five projects, three restored districts, six banners and distance records, and all 18 pieces. Eight seeded attempts provide a reproducible path through the game. They do not estimate typical completion time.
 
 ## Reproduce the endurance run
 

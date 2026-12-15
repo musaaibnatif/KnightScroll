@@ -80,6 +80,12 @@ struct SimpleLanding: View {
                     .accessibilityAddTraits(.isHeader)
                 if !isTitle {
                     HStack(spacing: 20) {
+                        if let banner = game.scene.wonBanner {
+                            CharterBanner(banner: banner, width: 75)
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel("Won the " + banner.district.title + " " + banner.charter.title + " banner")
+                                .accessibilityIdentifier("result-banner")
+                        }
                         if game.gainedStars > 0 {
                             Label("+\(game.gainedStars)", systemImage: "star.fill")
                                 .accessibilityLabel(game.gainedStars == 1 ? "Collected 1 star" : "Collected \(game.gainedStars) stars")

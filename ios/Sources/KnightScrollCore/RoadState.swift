@@ -27,6 +27,22 @@ extension GameSession {
         return road.options(at: player.x, plan: plan)
     }
 
+    /// The banner belongs to the first district only. After a missed deck,
+    /// leave the return ferry available without promising a lost objective.
+    public var bannerRoute: Crossing? {
+        guard journey.fires < 3, let charter = plan?.charter else { return nil }
+        let lane: Crossing
+        switch charter {
+        case .highRoad:
+            guard road.crossing == nil else { return nil }
+            lane = .bridge
+        case .riverGuard:
+            guard road.crossing == nil || journey.firstDeck else { return nil }
+            lane = .ferry
+        }
+        return crossingOptions.contains(lane) ? lane : nil
+    }
+
     @discardableResult
     public mutating func selectCrossing(_ choice: Crossing) -> Bool {
         guard crossingOptions.contains(choice) else { return false }

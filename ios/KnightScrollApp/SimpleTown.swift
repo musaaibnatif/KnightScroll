@@ -9,7 +9,7 @@ struct SimpleTown: View {
     let dismiss: () -> Void
 
     private enum Page {
-        case town, practice, looks, offers, reward(Cosmetic), details(Quarter)
+        case town, practice, banners, looks, offers, reward(Cosmetic), details(Quarter)
     }
 
     @State private var page: Page = .town
@@ -55,6 +55,14 @@ struct SimpleTown: View {
         switch page {
         case .town: town
         case .practice: practice
+        case .banners:
+            BannerBoard(realm: realm, initialDistrict: game.selectedDistrict,
+                        initialCharter: game.selectedCharter) { district, charter in
+                game.selectedDistrict = district
+                game.selectedCharter = charter
+                dismiss()
+                game.start()
+            }
         case .looks: closet
         case .offers: offers
         case .reward(let item): reward(item)
@@ -79,6 +87,7 @@ struct SimpleTown: View {
         case .looks: "Looks"
         case .offers: "Pick one"
         case .practice: "Practice"
+        case .banners: "Banners"
         case .reward: "New look"
         case .details: ""
         }
@@ -96,6 +105,10 @@ struct SimpleTown: View {
                     .accessibilityAddTraits(.isHeader)
                 if case .town = page, realm.crewRescued {
                     supply(realm.supplies).accessibilityIdentifier("kingdom-wallet")
+                } else if case .banners = page {
+                    Text("\(realm.banners.count)/6")
+                        .accessibilityLabel("\(realm.banners.count) of 6 banners")
+                        .accessibilityIdentifier("banner-total")
                 } else if case .looks = page, realm.seals > 0 {
                     Label("\(realm.seals)", systemImage: "seal.fill")
                         .accessibilityLabel(realm.seals == 1 ? "1 seal" : "\(realm.seals) seals")
@@ -215,7 +228,7 @@ struct SimpleTown: View {
         return Button {
             site = item
             if done && item == .forge { page = .details(.forge) }
-            if done && item == .keep { page = .details(.route) }
+            if done && item == .keep { page = .banners }
         } label: {
             VStack(spacing: 6) {
                 ZStack(alignment: .bottomTrailing) {
@@ -241,7 +254,7 @@ struct SimpleTown: View {
         .buttonStyle(TownCard(selected: focused))
         .accessibilityLabel(item.title)
         .accessibilityValue(done ? "Built" : "Costs \(item.cost) supplies")
-        .accessibilityHint(route?.bonusHint ?? "")
+        .accessibilityHint(done && item == .keep ? "Choose a banner to earn." : route?.bonusHint ?? "")
         .accessibilityAddTraits(focused ? .isSelected : [])
         .accessibilityIdentifier("project-" + item.rawValue)
     }
@@ -501,6 +514,102 @@ struct SimpleTown: View {
                     .accessibilityIdentifier("seal-done")
             }
         }
+    }
+}
+
+/// Keep the six goals and their rewards together. Tapping a banner previews
+/// it here. Leaving without pressing Play keeps the current route intact.
+private struct BannerBoard: View {
+    let realm: Kingdom
+    let initialDistrict: District
+    let initialCharter: Charter?
+    let play: (District, Charter?) -> Void
+    @State private var preview: Banner?
+
+    private var selected: Banner {
+        if let preview { return preview }
+        if let initialCharter { return Banner(district: initialDistrict, charter: initialCharter) }
+        for district in realm.availableDistricts {
+            for charter in Charter.allCases {
+                let banner = Banner(district: district, charter: charter)
+                if !realm.banners.contains(banner) { return banner }
+            }
+        }
+        return realm.latestBanner ?? Banner(district: initialDistrict, charter: .highRoad)
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                GridRow {
+                    Color.clear.frame(width: 1, height: 1)
+                    ForEach(District.allCases, id: \.self) { district in
+                        Text(district.title).foregroundStyle(MarchStyle.bright)
+                    }
+                }
+                ForEach(Charter.allCases, id: \.self) { charter in
+                    GridRow {
+                        VStack(spacing: 3) {
+                            ProjectIcon(project: charter == .highRoad ? .bridge : .ferry, built: true, size: 33)
+                            Text(charter.title)
+                        }
+                        ForEach(District.allCases, id: \.self) { district in
+                            flag(Banner(district: district, charter: charter))
+                        }
+                    }
+                }
+            }
+            .lineLimit(1).minimumScaleFactor(0.65)
+            HStack(spacing: 12) {
+                Text(selected.charter == .highRoad
+                     ? "Beat the bridge guard and captain. Reach 480m."
+                     : "Clear both ferries. Reach 480m.")
+                    .accessibilityIdentifier("banner-goal")
+                if realm.bestDistance(for: selected) > 0 {
+                    Label("\(realm.bestDistance(for: selected))m", systemImage: "crown.fill")
+                        .foregroundStyle(MarchStyle.bright)
+                }
+            }
+            .lineLimit(2).minimumScaleFactor(0.7)
+            HStack(spacing: 14) {
+                Button("Free run") { play(selected.district, nil) }
+                    .buttonStyle(MenuAction()).accessibilityIdentifier("banner-free")
+                    .accessibilityHint("Start in \(selected.district.title) without a banner goal.")
+                Button { play(selected.district, selected.charter) } label: {
+                    Label("Play", systemImage: "play.fill")
+                        .font(MarchStyle.font(20)).frame(minWidth: 104, minHeight: 44)
+                }
+                .buttonStyle(MenuAction(prominent: true))
+                .accessibilityIdentifier("banner-play")
+                .accessibilityHint("Start \(selected.charter.title) in \(selected.district.title).")
+            }
+        }
+        .frame(maxWidth: 620)
+    }
+
+    private func flag(_ banner: Banner) -> some View {
+        let open = realm.availableDistricts.contains(banner.district)
+        let earned = realm.banners.contains(banner)
+        let active = banner == selected
+        return Button { preview = banner } label: {
+            HStack(spacing: 4) {
+                CharterBanner(banner: banner, width: 68)
+                    .saturation(earned || active ? 1 : 0)
+                    .opacity(earned || active ? 1 : 0.6)
+                if earned {
+                    Image(systemName: "checkmark").foregroundStyle(MarchStyle.goodHealth)
+                } else if !open {
+                    Image(systemName: "lock.fill")
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(TownCard(selected: active))
+        .disabled(!open)
+        .accessibilityLabel(banner.district.title + ", " + banner.charter.title)
+        .accessibilityValue(earned ? "Won" : open ? "Available" : "Light all three fires there to unlock")
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .accessibilityIdentifier("banner-" + banner.district.rawValue + "-" + banner.charter.rawValue)
     }
 }
 

@@ -49,6 +49,98 @@ final class EndlessRegressionTests: XCTestCase {
         let events: [GameEvent]
     }
 
+    /// Reproduce a new player's path without injecting health, rewards, enemies
+    /// or position. Hold Hit, follow a cue nine ticks later and jump for arcs.
+    private func play(_ plan: RoadPlan, seed: Int, frames: ActorFrames, town: inout Kingdom,
+                      until fires: Int, ignoreFlags: Bool = false) -> GameSession {
+        town.beginMarch()
+        var game = GameSession(seed: UInt64(seed), frames: frames, plan: plan)
+        var queued = -1
+        var lastJump = -50
+        for _ in 0..<50_000 {
+            if !game.crossingOptions.isEmpty {
+                // Discover the ferries on free runs. Follow the flags during
+                // a challenge, staying on the road at any unmarked return dock.
+                let unmarked: Crossing = plan.charter == nil ? .ferry : .street
+                let lane = ignoreFlags ? .street : game.bannerRoute ?? unmarked
+                XCTAssertTrue(game.selectCrossing(game.crossingOptions.contains(lane) ? lane : .street))
+            }
+            if let fire = game.fire {
+                let pick = fire.automaticChoice(reserved: plan.reserved)
+                XCTAssertTrue(game.chooseFire(pick.technique, heal: pick.heal, shield: pick.shield))
+            }
+            if game.runnerCue?.action == .jump && queued < 0 { queued = game.tick + 9 }
+            let takeoff = game.buffTicks[.speed] == nil ? 160.0 : 250.0
+            let arc = game.roadStars.contains {
+                $0.id % 3 == 2 && abs($0.x - game.player.x - takeoff) <= 12
+            }
+            let jump = game.lesson == .jump ||
+                (game.player.grounded && game.tick - lastJump > 12 && (game.tick == queued || arc))
+            if jump { lastJump = game.tick }
+            if game.tick >= queued { queued = -1 }
+            game.step(GameInput(jump: jump, attack: true))
+            for case .progress(let event) in game.events { town.apply(event) }
+            if game.endReason != nil || game.journey.fires >= fires { return game }
+        }
+        XCTFail("Runner stopped at \(game.player.x) for seed \(seed)")
+        return game
+    }
+
+    func testNewSaveCanEarnEveryBannerAndLookThroughPlay() throws {
+        let suite = "march.progression." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let art = try frames()
+        var town = Kingdom.load(from: defaults)
+        let goals = District.allCases.flatMap { district in
+            Charter.allCases.map { Banner(district: district, charter: $0) }
+        }
+        for seed in 0..<(goals.count + 2) {
+            let goal = seed < 2 ? nil : goals[seed - 2]
+            let district = goal?.district ?? town.availableDistricts.last ?? .wall
+            XCTAssertTrue(town.availableDistricts.contains(district))
+            if goal != nil { XCTAssertTrue(town.projects.contains(.keep)) }
+            let plan = RoadPlan(kingdom: town, district: district, charter: goal?.charter,
+                                opening: Opening.allCases[seed % Opening.allCases.count],
+                                simpleControls: true, learnControls: !town.crewRescued)
+            let game = play(plan, seed: seed, frames: art, town: &town, until: goal == nil ? 9 : 3)
+            if let goal {
+                XCTAssertTrue(game.journey.charterWon, "\(goal) at \(game.distance / 50) m")
+                XCTAssertTrue(town.banners.contains(goal))
+                if game.journey.charterWon {
+                    XCTAssertTrue(town.apply(.record(goal, meters: Int(game.distance / GameSession.pointsPerMeter))))
+                }
+            }
+            for project in Project.allCases where town.canBuild(project) { XCTAssertTrue(town.build(project)) }
+            for _ in 0..<town.seals {
+                let choice = try XCTUnwrap(town.sealPreview.first)
+                XCTAssertEqual(town.openSeal(choice: choice, directChoice: true), choice)
+            }
+            XCTAssertTrue(town.save(to: defaults))
+            let loaded = Kingdom.load(from: defaults)
+            XCTAssertEqual(loaded, town)
+            town = loaded
+        }
+        XCTAssertEqual(town.projects, Set(Project.allCases))
+        XCTAssertEqual(town.restored, Set(District.allCases))
+        XCTAssertEqual(town.banners, Set(goals))
+        XCTAssertTrue(goals.allSatisfy { town.bestDistance(for: $0) >= 480 })
+        XCTAssertEqual(town.owned, Set(Cosmetic.allCases))
+        XCTAssertEqual(town.seals, 0)
+    }
+
+    func testSkippingMarkedRoutesNeverPaysOutABanner() throws {
+        let art = try frames()
+        for charter in Charter.allCases {
+            var town = restoredTown()
+            let plan = RoadPlan(kingdom: town, charter: charter, simpleControls: true)
+            let game = play(plan, seed: 0, frames: art, town: &town, until: 3, ignoreFlags: true)
+            XCTAssertEqual(game.journey.fires, 3, charter.rawValue)
+            XCTAssertFalse(game.journey.charterWon)
+            XCTAssertTrue(town.banners.isEmpty)
+        }
+    }
+
     func testEveryOpeningAndCharterReplaysAtAllFrameRates() throws {
         let town = restoredTown()
         let art = try frames()

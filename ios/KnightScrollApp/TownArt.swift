@@ -202,8 +202,8 @@ struct CharterBanner: View {
     }
 }
 
-/// Opaque scenery for menu screens. Each crossing raises a gate, the Market
-/// and Forge light the torches, and the Keep displays the latest banner.
+/// Each crossing raises a gate. The Market and Forge bring their residents
+/// to the stage independently, even when the other crossing is built first.
 struct TownBackdrop: View {
     let kingdom: Kingdom
     static let floorFraction: CGFloat = 0.735
@@ -222,51 +222,74 @@ struct TownBackdrop: View {
             .padding(.horizontal, proxy.size.width * 0.045)
             .frame(width: proxy.size.width, height: height)
             .position(x: size.width / 2, y: floor - height / 2)
-            Rectangle().fill(MarchStyle.iron)
-                .overlay(alignment: .top) {
-                    Rectangle().fill(MarchStyle.dim.opacity(0.48)).frame(height: 3)
-                }
-                .frame(height: size.height - floor)
-                .position(x: size.width / 2, y: (floor + size.height) / 2)
-                .ignoresSafeArea(edges: [.bottom, .horizontal])
         }
         .background {
-            GeometryReader { proxy in
-                ZStack {
-                    MarchStyle.iron
-                    ForEach(["sky", "parallax_far", "parallax_mid", "parallax_near"], id: \.self) { layer in
-                        if let image = TownPixels.image(layer, crop: nil) {
-                            Image(uiImage: image).resizable().interpolation(.none)
-                                .scaledToFill()
-                                .frame(width: proxy.size.width, height: proxy.size.height)
-                        }
-                    }
-                }
-                .clipped()
+            GeometryReader { stage in
+                let top = stage.frame(in: .global).minY + stage.size.height * Self.floorFraction
+                backdrop(floorY: top).ignoresSafeArea()
             }
-            .ignoresSafeArea()
         }
         .accessibilityHidden(true)
         .allowsHitTesting(false)
     }
 
+    /// Size the floor in the same full-screen coordinate space as the sky.
+    /// The feet and controls stay in the safe area, including after rotation.
+    private func backdrop(floorY: CGFloat) -> some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            let top = floorY - proxy.frame(in: .global).minY
+            // The moon in the original 960 x 360 sky is centred on column 651.
+            // Slide the crop within the image so it clears the title on phones.
+            let skyWidth = max(size.width, size.height * 960 / 360)
+            let shift = min((skyWidth - size.width) / 2,
+                            max(0, size.width * 0.36 - skyWidth * 171 / 960))
+            ZStack(alignment: .bottom) {
+                MarchStyle.iron
+                ForEach(["sky", "parallax_far", "parallax_mid", "parallax_near"], id: \.self) { layer in
+                    if let image = TownPixels.image(layer, crop: nil) {
+                        Image(uiImage: image).resizable().interpolation(.none)
+                            .scaledToFill()
+                            .frame(width: size.width, height: size.height)
+                            .offset(x: layer == "sky" ? shift : 0)
+                    }
+                }
+                Rectangle().fill(MarchStyle.iron)
+                    .overlay(alignment: .top) {
+                        Rectangle().fill(MarchStyle.dim.opacity(0.48)).frame(height: 3)
+                    }
+                    .frame(height: max(0, size.height - top))
+            }
+            .frame(width: size.width, height: size.height)
+            .clipped()
+        }
+    }
+
     private func gate(_ crossing: Project, litBy workshop: Project, width: CGFloat, height: CGFloat) -> some View {
-        ZStack {
+        let left = crossing == .bridge
+        let charter: Charter = left ? .highRoad : .riverGuard
+        let latest = kingdom.latestBanner
+        let flag = latest?.charter == charter ? latest : District.allCases
+            .map { Banner(district: $0, charter: charter) }.first(where: kingdom.banners.contains)
+        return ZStack(alignment: .bottom) {
             if kingdom.projects.contains(crossing) {
                 TownSprite(name: "castle", crop: CGRect(x: 96, y: 32, width: 96, height: 128))
                     .frame(width: width, height: height).opacity(0.62)
-                if kingdom.projects.contains(.keep) {
-                    CharterBanner(banner: kingdom.latestBanner, width: width * 1.4)
-                        .offset(y: -height * 0.29)
-                }
-                if kingdom.projects.contains(workshop) {
-                    TownSprite(name: "torch")
-                        .frame(width: width * 0.16, height: height * 0.38)
-                        .offset(x: width * (crossing == .bridge ? 0.5 : -0.5), y: height * 0.21)
+                if kingdom.projects.contains(.keep), let flag {
+                    CharterBanner(banner: flag, width: width * 1.4)
+                        .offset(y: -height * 0.59)
                 }
             }
+            if kingdom.projects.contains(workshop) {
+                TownSprite(name: "torch", crop: CGRect(x: 0, y: 0, width: 13, height: 40))
+                    .frame(width: width * 0.16, height: height * 0.37)
+                    .offset(x: width * (left ? 0.5 : -0.5))
+                TownSprite(name: workshop.resident.lowercased())
+                    .frame(width: height * 0.40, height: height * 0.60)
+                    .scaleEffect(x: left ? 1 : -1, y: 1)
+            }
         }
-        .frame(width: width, height: height)
+        .frame(width: width, height: height, alignment: .bottom)
     }
 }
 

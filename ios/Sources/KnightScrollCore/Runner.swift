@@ -86,6 +86,10 @@ extension GameSession {
                   dx * Double(foe.facing) < -110 else { return nil }
             return RunnerCue(targetID: foe.id, action: .jump)
         }
+        if highRoadDuel(foe), abs(dx) <= 115, canHit, foe.action != .strike,
+           dx * Double(player.facing) > 0 {
+            return RunnerCue(targetID: foe.id, action: .hit)
+        }
         if foe.isElite, (0...125).contains(dx), canHit, foe.action != .strike,
            foe.action != .windup || foe.actionTicks < 31 {
             return RunnerCue(targetID: foe.id, action: .hit)
@@ -135,7 +139,22 @@ extension GameSession {
         } else if player.grounded && !input.jump && dx > 0 && dx <= 220 {
             input.move = dx > 126 ? 0.55 : 0.27
         }
+        // A guard break or a dodged rush can leave the objective behind
+        // the player. Keep the next swing in range while they are fighting.
+        // A second jump against the wounded sentry behind the knight
+        // should rise in place instead of carrying them into the bridge gap.
+        // Releasing Hit through recovery lets the runner carry on as usual.
+        let returnJump = foe.role == .sentry && foe.braced && foe.health < foe.maxHealth && dx < 0
+        if highRoadDuel(foe), range <= 115, player.y >= foe.y,
+           player.grounded || foe.action == .hit || foe.action == .recover || returnJump,
+           input.attack || player.cooldownTicks > 0 {
+            input.move = 0
+        }
         return input
+    }
+
+    private func highRoadDuel(_ foe: Fighter) -> Bool {
+        plan?.charter == .highRoad && journey.fires < 3 && (foe.id == 10 || foe.id == 120)
     }
 
     private func lessonPace(jump: Bool) -> Double {

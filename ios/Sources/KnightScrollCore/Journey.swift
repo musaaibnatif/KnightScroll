@@ -246,8 +246,25 @@ extension GameSession {
 
     public var routeDetail: String {
         guard let plan else { return "" }
-        if let opponent = plan.opponent { return opponent.advice }
+        if let opponent = plan.opponent {
+            if plan.simpleControls {
+                switch opponent {
+                case .mage: return "Hit the fireball back"
+                case .skull: return "Hit after the dive"
+                default: break
+                }
+            }
+            return opponent.advice
+        }
         if plan.practice {
+            if plan.simpleControls {
+                switch plan.reserved {
+                case .falcon: return "Jump over the guard"
+                case .ironOath: return "Jump, then hit"
+                case .reaper: return "Hit both at once"
+                case nil: return "Jump over the rush"
+                }
+            }
             switch plan.reserved {
             case .falcon: return "Strike on the way down"
             case .ironOath: return "Dodge, then counter"

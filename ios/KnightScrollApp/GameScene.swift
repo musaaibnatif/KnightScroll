@@ -42,6 +42,11 @@ final class GameScene: SKScene {
     private var rank = 0
     var showEffects = true
     var charterWon: Bool { session.journey.charterWon }
+    var bannerRoute: Crossing? { session.bannerRoute }
+    var wonBanner: Banner? {
+        guard charterWon, let plan = session.plan, let charter = plan.charter else { return nil }
+        return Banner(district: plan.district, charter: charter)
+    }
 
     func dress(_ kingdom: Kingdom) {
         outfit = kingdom.equipped
@@ -92,7 +97,9 @@ final class GameScene: SKScene {
     private var hitStopTicks = 0
     #if DEBUG
     private var preparedTestDuel = false
-    private var inspectFire = false
+    // Stop only the screenshot fixtures at a real sim state. A slow
+    // accessibility query must not let the knight die during inspection.
+    private var inspectAfterTick: Int?
     private var holdFixture = false
     private var starFixture = false
     private(set) var didRepeatSwing = false
@@ -183,7 +190,7 @@ final class GameScene: SKScene {
         guidance = RunnerGuidance()
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
-        inspectFire = false
+        inspectAfterTick = arguments.contains("-ui-test-bestiary") && plan?.practice == true ? 60 : nil
         didRepeatSwing = false
         holdFixture = arguments.contains("-ui-test-hold") && arguments.contains("-ui-test-watchfire") && !preparedTestDuel
         starFixture = arguments.contains("-ui-test-stars")
@@ -229,7 +236,9 @@ final class GameScene: SKScene {
         guard session.chooseFire(technique, replacing: replacing, heal: heal, shield: shield) else { return false }
         for event in session.events { show(event) }
         #if DEBUG
-        inspectFire = simple && !holdFixture && ProcessInfo.processInfo.arguments.contains("-ui-test-watchfire")
+        if simple && !holdFixture && ProcessInfo.processInfo.arguments.contains("-ui-test-watchfire") {
+            inspectAfterTick = session.tick
+        }
         #endif
         previousStatus = nil
         return true
@@ -237,6 +246,11 @@ final class GameScene: SKScene {
 
     func revive() -> Bool {
         guard session.revive() else { return false }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-ui-test-reward-success") {
+            inspectAfterTick = session.tick
+        }
+        #endif
         wardrobe.reset()
         defeatTicks = 0
         hitStopTicks = 0
@@ -291,12 +305,12 @@ final class GameScene: SKScene {
             clock.reset()
             return
         }
-        if inspectFire {
-            guard jumpPressed || strikeBuffer > 0 else {
+        if let tick = inspectAfterTick, session.tick >= tick {
+            guard jumpPressed || strikeBuffer > 0 || strikeHeld || movement != 0 else {
                 publishStatus()
                 return
             }
-            inspectFire = false
+            inspectAfterTick = nil
             clock.reset()
         }
         #endif
@@ -670,7 +684,8 @@ final class GameScene: SKScene {
             return BuffDisplay(kind: kind, remainingTicks: remaining)
         }
         let status = RunStatus(fire: session.fire, practiceComplete: session.journey.practiceComplete,
-                               route: simple ? "" : session.routeTitle, detail: simple ? "" : session.routeDetail,
+                               route: simple ? "" : session.routeTitle,
+                               detail: simple && session.plan?.practice != true ? "" : session.routeDetail,
                                distanceMeters: Int(session.distance / GameSession.pointsPerMeter), score: session.score,
                                stars: session.starsCollected > 0 || session.roadStars.contains(where: {
                                    (0...600).contains($0.x - session.player.x)

@@ -112,6 +112,7 @@ jobs:
               -only-testing:KnightScrollUITests/KnightScrollUITests/testSimpleResultsAndBuilding \
               -only-testing:KnightScrollUITests/KnightScrollUITests/testSimpleCrossing \
               -only-testing:KnightScrollUITests/KnightScrollUITests/testSimpleSealChoices \
+              -only-testing:KnightScrollUITests/KnightScrollUITests/testSimplePracticeKeepsOneTipOnScreen \
               -only-testing:KnightScrollUITests/KnightScrollUITests/testWatchfireRecoveryAndKingdomRepair \
               -only-testing:KnightScrollUITests/KnightScrollUITests/testRestoredTownArmoryPracticeAndCharter \
               -only-testing:KnightScrollUITests/KnightScrollUITests/testBestiaryDrillsBeforeRestoringTown \

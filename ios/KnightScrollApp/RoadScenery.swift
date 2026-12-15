@@ -100,13 +100,6 @@ final class RoadScenery {
                 gate(group, x: 965)
                 standard(group, x: 965, color: .cyan)
                 resident(.forge, group, x: 905, lookingLeft: true)
-                let drill = switch plan.reserved {
-                case .falcon: "Strike on the way down"
-                case .reaper: "Catch both in one swing"
-                case .ironOath: "Dodge, then counter"
-                case nil: "Watch the captain's stance"
-                }
-                if plan.opponent == nil { sign(drill, group, x: 565, y: 218) }
             }
             return
         }
