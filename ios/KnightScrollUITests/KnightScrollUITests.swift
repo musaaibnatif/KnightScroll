@@ -10,7 +10,7 @@ final class KnightScrollUITests: XCTestCase {
     func testSimpleFirstRun() throws {
         let app = launch(["-ui-test-stage"], simple: true)
         XCTAssertTrue(app.buttons["play"].waitForExistence(timeout: 5))
-        try checkStage(attachScreenshot("First visit — Play", app: app))
+        try checkStage(attachScreenshot("First visit — Play", app: app), title: true)
         app.buttons["play"].tap()
 
         let hud = app.descendants(matching: .any)
@@ -279,7 +279,7 @@ final class KnightScrollUITests: XCTestCase {
     func testSimpleSealChoices() throws {
         let app = launch(["-ui-test-town", "-ui-test-stage"], simple: true)
         XCTAssertTrue(app.buttons["kingdom"].waitForExistence(timeout: 5))
-        try checkStage(attachScreenshot("Greywatch — restored home", app: app))
+        try checkStage(attachScreenshot("Greywatch — restored home", app: app), title: true)
         app.buttons["kingdom"].tap()
         func reveal() -> [String] {
             app.buttons["town-looks"].tap()
@@ -326,7 +326,7 @@ final class KnightScrollUITests: XCTestCase {
 
     /// Inspect actual rendered pixels on the stationary pose, independently
     /// of the SwiftUI frame. A transparent image margin used to lift the boots.
-    private func checkStage(_ capture: XCUIScreenshot) throws {
+    private func checkStage(_ capture: XCUIScreenshot, title: Bool = false) throws {
         let context = try screenshotContext(capture)
         defer { withExtendedLifetime(context) {} }
         let w = context.width, h = context.height
@@ -344,6 +344,23 @@ final class KnightScrollUITests: XCTestCase {
         let edge = try XCTUnwrap(trim.min { abs($0 - height / 2) < abs($1 - height / 2) },
                                  "Missing platform trim")
         let inward = edge < height / 2 ? 1 : -1
+        if title {
+            // Inspect both sides, since landscape captures may be rotated.
+            // Compare actual gold title ink to the light pixels of the moon.
+            var titleRadius = 0
+            var moonRadius = width
+            for row in stride(from: height / 10, to: height / 3, by: 4) {
+                let y = inward < 0 ? row : height - 1 - row
+                for x in stride(from: width / 10, to: width * 9 / 10, by: 3) {
+                    let radius = abs(x - width / 2)
+                    if matches(x, y, 255, 220, 130) { titleRadius = max(titleRadius, radius) }
+                    if matches(x, y, 198, 204, 168) { moonRadius = min(moonRadius, radius) }
+                }
+            }
+            XCTAssertGreaterThan(titleRadius, width / 8, "Missing title")
+            XCTAssertLessThan(moonRadius, width / 2, "Missing moon")
+            XCTAssertGreaterThan(moonRadius - titleRadius, width / 100, "Title overlaps the moon")
+        }
         // The safe area protects buttons, but the platform must extend below
         // the home indicator and all the way to the left and right edges.
         for x in [width / 64, width - 1 - width / 64] {

@@ -38,7 +38,7 @@ struct SimpleLanding: View {
                         .accessibilityIdentifier("best-distance")
                 }
                 heading
-                    .frame(width: size.width * 0.73, height: size.height * 0.36)
+                    .frame(width: size.width * (isTitle ? 0.55 : 0.73), height: size.height * 0.36)
                     .position(x: size.width * 0.5, y: size.height * 0.21)
                 foregroundActors(unit: unit, width: size.width, floor: floor)
                 actions(unit: unit)

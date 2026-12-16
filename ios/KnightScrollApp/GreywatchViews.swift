@@ -253,8 +253,7 @@ private struct TownLedger: View {
                             visit(.route)
                         } label: {
                             HStack(spacing: 6) {
-                                CharterBanner(banner: banner)
-                                    .saturation(earned ? 1 : 0).opacity(earned ? 1 : 0.45)
+                                CharterBanner(banner: banner, muted: !earned)
                                 VStack(spacing: 3) {
                                     Text(order.title)
                                     Text(open ? "Best \(best) m" : "Locked").gateNote()

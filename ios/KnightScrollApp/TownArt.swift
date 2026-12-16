@@ -186,6 +186,18 @@ struct ResidentSprite: View {
 struct CharterBanner: View {
     let banner: Banner?
     var width: CGFloat = 40
+    var muted = false
+
+    // The blue and crimson ribbons on the original sheet are very dark.
+    // Keep their shading visible on iron panels and on the wooden gates.
+    private var lift: Double {
+        guard !muted, let banner else { return 0 }
+        if banner.charter == .highRoad {
+            if banner.district == .crypt { return 0.34 }
+            if banner.district == .wall { return 0.24 }
+        }
+        return 0.10
+    }
 
     private var row: CGFloat {
         switch banner?.district {
@@ -197,8 +209,11 @@ struct CharterBanner: View {
 
     var body: some View {
         TownSprite(name: "castle", crop: CGRect(x: banner?.charter == .highRoad ? 0 : 128,
-                                                y: row, width: 128, height: 48))
+                                                y: row, width: 128, height: 48),
+                   tint: muted ? UIColor(MarchStyle.dim) : nil)
             .frame(width: width, height: width * 48 / 128)
+            .brightness(lift)
+            .opacity(muted ? 0.75 : 1)
     }
 }
 
@@ -243,7 +258,7 @@ struct TownBackdrop: View {
             // Slide the crop within the image so it clears the title on phones.
             let skyWidth = max(size.width, size.height * 960 / 360)
             let shift = min((skyWidth - size.width) / 2,
-                            max(0, size.width * 0.36 - skyWidth * 171 / 960))
+                            max(0, size.width * 0.38 - skyWidth * 171 / 960))
             ZStack(alignment: .bottom) {
                 MarchStyle.iron
                 ForEach(["sky", "parallax_far", "parallax_mid", "parallax_near"], id: \.self) { layer in

@@ -593,9 +593,7 @@ private struct BannerBoard: View {
         let active = banner == selected
         return Button { preview = banner } label: {
             HStack(spacing: 4) {
-                CharterBanner(banner: banner, width: 68)
-                    .saturation(earned || active ? 1 : 0)
-                    .opacity(earned || active ? 1 : 0.6)
+                CharterBanner(banner: banner, width: 68, muted: !earned && !active)
                 if earned {
                     Image(systemName: "checkmark").foregroundStyle(MarchStyle.goodHealth)
                 } else if !open {
