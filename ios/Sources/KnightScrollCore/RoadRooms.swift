@@ -13,7 +13,10 @@ extension WorldGenerator {
                     room.spawn(opponent, at: 560)
                     return room.finish(opponent.title)
                 }
-                room.step(160, 400)
+                // Auto-run returns to the same spot after a dodge. A ledge
+                // there would keep the knight above the opponent and hide
+                // the counter prompt. Leave the manual yard's step intact.
+                if !plan.simpleControls { room.step(160, 400) }
                 switch plan.reserved {
                 case .falcon: room.spawn(.sentry, at: 520)
                 case .reaper: room.pair(at: 520)

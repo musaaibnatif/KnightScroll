@@ -3,13 +3,17 @@ import XCTest
 @testable import KnightScrollCore
 
 final class RunnerTests: XCTestCase {
-    private func game(learning: Bool = false, opening: Opening = .duel,
-                      practice: EnemyRole? = nil, skill: Technique? = nil,
-                      town: Kingdom = Kingdom()) throws -> GameSession {
+    private func actorFrames() throws -> ActorFrames {
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("KnightScrollApp/GameAssets/ActorFrames.json")
-        return GameSession(seed: 17, frames: try ActorFrames(data: Data(contentsOf: file)),
+        return try ActorFrames(data: Data(contentsOf: file))
+    }
+
+    private func game(learning: Bool = false, opening: Opening = .duel,
+                      practice: EnemyRole? = nil, skill: Technique? = nil,
+                      town: Kingdom = Kingdom()) throws -> GameSession {
+        return GameSession(seed: 17, frames: try actorFrames(),
                            plan: RoadPlan(kingdom: town, opening: opening, reserved: skill,
                                           practice: practice != nil || skill != nil,
                                           opponent: practice, simpleControls: true, learnControls: learning))
@@ -191,5 +195,84 @@ final class RunnerTests: XCTestCase {
             }
             XCTAssertTrue(run.journey.practiceComplete || run.endReason != nil, foe.rawValue)
         }
+    }
+
+    func testPracticeFocusEndsOnInputOrTimeoutAndRearmsAfterDamage() {
+        var focus = PracticeFocus()
+        XCTAssertFalse(focus.slowMotion(at: 0, cue: nil, acting: false, hurt: false))
+        XCTAssertTrue(focus.slowMotion(at: 1, cue: .jump, acting: false, hurt: false))
+        XCTAssertFalse(focus.slowMotion(at: 1.1, cue: .jump, acting: true, hurt: false))
+        XCTAssertFalse(focus.slowMotion(at: 2, cue: .hit, acting: false, hurt: false))
+        XCTAssertFalse(focus.slowMotion(at: 3, cue: nil, acting: false, hurt: true))
+        XCTAssertTrue(focus.slowMotion(at: 4, cue: .hit, acting: false, hurt: false))
+        XCTAssertFalse(focus.slowMotion(at: 4.61, cue: .hit, acting: false, hurt: false))
+        XCTAssertFalse(focus.slowMotion(at: 5, cue: .hit, acting: false, hurt: false))
+    }
+
+    func testAllSevenDrillsCanBeWonByFollowingTheHighlightedButtons() throws {
+        let frames = try actorFrames()
+        let plans = [RoadPlan(practice: true, simpleControls: true)]
+            + Technique.allCases.map { RoadPlan(reserved: $0, practice: true, simpleControls: true) }
+            + EnemyRole.bestiary.map { RoadPlan(practice: true, opponent: $0, simpleControls: true) }
+        let extended = ProcessInfo.processInfo.environment["CHECK_PRACTICE_MATRIX"] == "1"
+        let seeds: ClosedRange<UInt64> = extended ? 0...23 : 17...17
+        let delays = extended ? [0, 6, 9, 12, 15, 18, 21, 24, 30, 36] : [9, 21, 36]
+        for plan in plans {
+            for seed in seeds {
+                let start = GameSession(seed: seed, order: .fixed, frames: frames, plan: plan)
+                for hz in [30, 60, 120] {
+                    for ticks in delays {
+                        let finish = followCues(start, hz: hz, delay: Double(ticks) / 60)
+                        XCTAssertTrue(finish.journey.practiceComplete,
+                                      "\(start.routeTitle), seed \(seed), \(hz) Hz, delay \(ticks)/60 s")
+                        XCTAssertGreaterThan(finish.player.health, 0)
+                        XCTAssertEqual(finish.score, 0)
+                        XCTAssertEqual(finish.journey.fires, 0)
+                        XCTAssertTrue(finish.pickups.isEmpty)
+                        XCTAssertTrue(finish.buffTicks.isEmpty)
+                    }
+                }
+            }
+        }
+        if extended { print("Practice replays: \(plans.count * seeds.count * 3 * delays.count)") }
+    }
+
+    /// Schedule a single tap in display time, never in slowed simulation time.
+    /// Include the scene's short hit stops and input buffer in the replay.
+    private func followCues(_ start: GameSession, hz: Int, delay: Double) -> GameSession {
+        var run = start
+        var clock = SimulationClock()
+        var focus = PracticeFocus()
+        var queued: RunnerLesson?
+        var deadline = 0
+        var jump = false
+        var hitBuffer = 0
+        var hitStop = 0
+        for frame in 0..<(hz * 40) {
+            let time = Double(frame) / Double(hz)
+            let cue = run.runnerCue?.action
+            if queued == nil, !jump, hitBuffer == 0, let cue {
+                queued = cue
+                deadline = frame + Int((Double(hz) * delay).rounded())
+            }
+            if let action = queued, frame == deadline {
+                jump = action == .jump
+                hitBuffer = action == .hit ? 6 : 0
+                queued = nil
+            }
+            let slow = focus.slowMotion(at: time, cue: cue, acting: jump || hitBuffer > 0,
+                                        hurt: run.player.action == .hit)
+            for _ in 0..<clock.steps(at: time, slowMotion: slow) {
+                if hitStop > 0 { hitStop -= 1; continue }
+                run.step(GameInput(jump: jump, attack: hitBuffer > 0))
+                jump = false
+                hitBuffer = run.player.action == .windup ? 0 : max(0, hitBuffer - 1)
+                for case .hit(let id, _, _, _, let critical) in run.events {
+                    hitStop = max(hitStop, id == run.player.id || critical ? 4 : 2)
+                }
+            }
+            if run.journey.practiceComplete || run.endReason != nil { break }
+        }
+        return run
     }
 }

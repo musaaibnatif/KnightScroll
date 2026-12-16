@@ -37,7 +37,9 @@ Crossing effects last ten seconds of play. Supplies are capped at the cost of al
 
 ## Enemies
 
-The windup bar warns of an attack. In Auto-run an arrow or sword over a foe lights the matching button when a jump or hit can help. Strike during recovery to counter. Jump over a braced guard for an assisted falling strike. Elites can block the lane until defeated or passed with Speed. **Town → Practice** offers repeatable drills without changing records, reserved techniques or rewards.
+The windup bar warns of an attack. In Auto-run an arrow or sword over a foe lights the matching button when a jump or hit can help. Strike during recovery to counter. Jump over a braced guard for an assisted falling strike. Elites can block the lane until defeated or passed with Speed.
+
+**Town → Practice** offers three creature drills. The Forge adds three technique drills and a captain. In Auto-run practice, the first prompt briefly slows the action. Pressing a button immediately restores normal speed. If you take a hit, the next prompt slows again. Drills leave your records, reserved techniques, supplies and cosmetics unchanged.
 
 | Enemy | Warning | Response |
 | --- | --- | --- |

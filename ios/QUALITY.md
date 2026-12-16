@@ -11,6 +11,7 @@ The app uses SpriteKit for the road, SwiftUI for Town and a UIKit view for simul
 | Home and results | The knight's boots meet the platform and the pose stays centered. The floor reaches both sides and the bottom on the title, restored home and results screens. The return screen keeps original earnings after shopping. | Stage pixel checks in `testSimpleFirstRun`, `testSimpleSealChoices` and `testSimpleResultsAndBuilding`, plus `MarchReceiptTests` |
 | Controls | The cart still teaches Jump while Hit is held. A watchfire keeps a held swing. A real interruption cancels the contact. Paths accept their sign and the visible landmark. | `RunnerTests`, `CrossingLayoutTests`, `CrossingTests`, held-input and crossing UI tests |
 | Gameplay | A tap during an indicated window can break the guard, evade a rush or return the projectile. Practice is separate from rewards and reservations. | `RunnerTests`, `CreatureCombatTests`, `BattleTests`, Forge and Bestiary UI tests |
+| Practice | Run all seven Auto-run drills using only the lit buttons, with 150, 350 and 600 ms delays at 30, 60 and 120 display updates per second. Check a tap ends the slowdown immediately and damage lets the next cue slow again. | `RunnerTests.testAllSevenDrillsCanBeWonByFollowingTheHighlightedButtons`, `testSimplePracticeKeepsOneTipOnScreen` |
 | Star trails | One jump through each arc works with and without Speed. A partial charge survives fires. A revive or reversal cannot collect a star twice. Both the HUD and Looks reflect the result. | `StarTrailTests`, `StarWalletTests`, `testJumpTrailAwardsAndTownProgress` |
 | Progress | Legacy saves, duplicate events, completed collections, damaged records, primary and backup recovery, stable seal choices and spending after a run. | `KingdomRecoveryTests`, `CollectionTests`, `GreywatchTests`, `StarWalletTests` |
 | Keep | Unlock the six goals through normal play. Selecting a banner marks its crossing, clearing both goals pays at fire three and skipping the route cannot grant a banner. | `EndlessRegressionTests`, `CrossingTests`, `testSimpleCrossing` |
@@ -19,6 +20,8 @@ The app uses SpriteKit for the road, SwiftUI for Town and a UIKit view for simul
 ## Reproduce progression from a clean save
 
 `swift test --package-path ios --filter testNewSaveCanEarnEveryBannerAndLookThroughPlay` starts with an empty user defaults suite. The runner holds Hit, responds to jump cues after nine ticks, jumps for stars and follows the marked routes. Damage and the original sprite collision masks are active. Every reward comes from gameplay events. The test builds affordable projects, redeems earned seals, then saves and reloads after each march. It checks all five projects, three restored districts, six banners and distance records, and all 18 pieces. Eight seeded attempts provide a reproducible path through the game. They do not estimate typical completion time.
+
+For wider coverage, run `CHECK_PRACTICE_MATRIX=1 swift test --package-path ios -c release --filter testAllSevenDrills`. This checks 5,040 drills across 24 seeds and ten response delays from 0 to 600 ms. Inputs are scheduled by display time, and the test includes hit pauses. This measures prompt timing in a simulation. Human playtesting still matters.
 
 ## Reproduce the endurance run
 

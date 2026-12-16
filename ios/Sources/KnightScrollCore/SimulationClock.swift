@@ -14,7 +14,7 @@ public struct SimulationClock: Sendable {
         accumulatedTime = 0
     }
 
-    public mutating func steps(at timestamp: Double) -> Int {
+    public mutating func steps(at timestamp: Double, slowMotion: Bool = false) -> Int {
         let previous = previousTime
         previousTime = timestamp
         guard let previous, timestamp >= previous else {
@@ -24,7 +24,9 @@ public struct SimulationClock: Sendable {
 
         // Bound the work per display frame after a stall.
         let delta = min(timestamp - previous, Self.stepDuration * 5)
-        accumulatedTime += delta
+        // Time the practice demonstration without changing the size of a
+        // simulation tick or accumulating a backlog when normal play resumes.
+        accumulatedTime += slowMotion ? delta * 0.25 : delta
         let steps = Int((accumulatedTime + 1e-9) / Self.stepDuration)
         accumulatedTime = max(0, accumulatedTime - Double(steps) * Self.stepDuration)
         return steps

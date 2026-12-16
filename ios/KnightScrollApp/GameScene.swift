@@ -108,6 +108,7 @@ final class GameScene: SKScene {
     private var playing = false
     private var simple: Bool { session.plan?.simpleControls == true }
     private var guidance = RunnerGuidance()
+    private var practiceFocus = PracticeFocus()
     private var demo: RunnerLesson? { guidance.demo }
 
     var crossingPost: CGPoint {
@@ -188,6 +189,7 @@ final class GameScene: SKScene {
         defer { os_signpost(.end, log: roadLog, name: "Prepare march") }
         session = GameSession(seed: seed, order: order, frames: art.frames, plan: plan)
         guidance = RunnerGuidance()
+        practiceFocus = PracticeFocus()
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
         inspectAfterTick = arguments.contains("-ui-test-bestiary") && plan?.practice == true ? 60 : nil
@@ -317,9 +319,14 @@ final class GameScene: SKScene {
         guard session.crossingOptions.isEmpty else { return }
         os_signpost(.begin, log: roadLog, name: "Road update")
         defer { os_signpost(.end, log: roadLog, name: "Road update") }
-        let steps = clock.steps(at: currentTime)
+        let slow = simple && session.plan?.practice == true && practiceFocus.slowMotion(
+            at: currentTime, cue: displayedCue?.action, acting: jumpPressed || strikeHeld || strikeBuffer > 0,
+            hurt: session.player.action == .hit
+        )
+        let samplePositions = interpolate || slow
+        let steps = clock.steps(at: currentTime, slowMotion: slow)
         guard steps > 0 else {
-            if samplingMotion { presentMotion(at: interpolate ? clock.fraction : 1) }
+            if samplingMotion { presentMotion(at: samplePositions ? clock.fraction : 1) }
             return
         }
         let startTick = session.tick
@@ -372,7 +379,7 @@ final class GameScene: SKScene {
         if atFork { resetInput() }
         // Keep animation frames and gameplay events on the 60 Hz clock. Only
         // positions are sampled between successive ordinary simulation ticks.
-        samplingMotion = interpolate && playing && steps == 1 && session.tick == startTick + 1
+        samplingMotion = samplePositions && playing && steps == 1 && session.tick == startTick + 1
             && !atFork && session.endReason == nil && session.fire == nil && !session.journey.practiceComplete
         drawSession()
         if samplingMotion { presentMotion(at: clock.fraction) }

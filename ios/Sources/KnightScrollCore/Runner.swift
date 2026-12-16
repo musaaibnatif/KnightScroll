@@ -9,6 +9,34 @@ public struct RunnerCue: Equatable, Sendable {
     public let action: RunnerLesson
 }
 
+/// Give a player time to read the first move in the practice yard, and
+/// another chance to see a counter if they get hit. A successful sequence
+/// continues at full speed.
+public struct PracticeFocus: Sendable {
+    private enum State: Sendable { case ready, showing(Double), finished }
+    private var state = State.ready
+
+    public init() {}
+
+    public mutating func slowMotion(at time: Double, cue: RunnerLesson?, acting: Bool, hurt: Bool) -> Bool {
+        if hurt { state = .ready; return false }
+        if acting { state = .finished }
+        switch state {
+        case .ready:
+            guard cue != nil else { return false }
+            state = .showing(time)
+            return true
+        case .showing(let start):
+            guard cue != nil, time - start < 0.6 else {
+                state = .finished
+                return false
+            }
+            return true
+        case .finished: return false
+        }
+    }
+}
+
 extension GameSession {
     public static let lessonCartX = startX + 19 * pointsPerMeter
     private static let takeoffX = lessonCartX - 120
@@ -49,8 +77,8 @@ extension GameSession {
             // Auto-run winds up near the apex. Speed carries the knight much
             // farther before that point, so prompt earlier on the road.
             let fast = !plan.practice && buffTicks[.speed] != nil
-            guard player.canMove, player.cooldownTicks <= 12,
-                  (fast ? 155...280 : 60...220).contains(dx),
+            let inRange = plan.practice ? (30...220).contains(abs(dx)) : (fast ? 155...280 : 60...220).contains(dx)
+            guard player.canMove, player.cooldownTicks <= 12, inRange,
                   foe.action != .windup || foe.actionTicks <= 12 else { return nil }
             // In mixed formations a late jump can carry the knight past the
             // guard before the apex. Steering would then target the next foe.
@@ -78,6 +106,15 @@ extension GameSession {
                       return roof.startX <= player.x && player.x <= roof.endX
                   }) else { return nil }
             return RunnerCue(targetID: foe.id, action: .jump)
+        }
+        // In the yard a player can follow the highlighted buttons for the
+        // entire drill. After a dodge, cue the real counter swing as well.
+        if plan.practice, canHit, abs(dx) <= 115, dx * Double(player.facing) > 0,
+           foe.role != .sentry || foe.action == .recover,
+           foe.role != .mage, foe.action != .strike,
+           foe.action != .windup || (foe.role == .skeleton && foe.actionTicks < 20),
+           foe.role != .skull || (foe.action == .recover && foe.actionTicks <= 24) {
+            return RunnerCue(targetID: foe.id, action: .hit)
         }
         if foe.role == .hound {
             // A long leap reaches the knight near its end. Jumping at the

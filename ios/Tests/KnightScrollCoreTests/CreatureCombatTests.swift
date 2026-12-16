@@ -165,6 +165,9 @@ final class CreatureCombatTests: XCTestCase {
             if game.journey.practiceComplete { break }
         }
         XCTAssertTrue(game.journey.practiceComplete)
+        XCTAssertEqual(game.score, 0)
+        XCTAssertEqual(game.kills, 1)
+        XCTAssertTrue(game.pickups.isEmpty)
         XCTAssertNil(game.endReason)
         XCTAssertNil(game.fire)
         XCTAssertFalse(game.revive())

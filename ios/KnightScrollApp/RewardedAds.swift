@@ -119,15 +119,12 @@ final class RewardedAds: NSObject, ObservableObject, FullScreenContentDelegate {
                 }
                 // Loading a form may take long enough for the player to start a march.
                 // Check title eligibility again immediately before presenting the loaded form.
-                ConsentForm.load { [weak self] form, error in
-                    Task { @MainActor in
-                        guard let self, self.generation == version else { return }
-                        self.checkingConsent = false
-                        guard let form, error == nil else { self.scheduleRetry(); return }
-                        self.pendingForm = form
-                        self.advance()
-                    }
-                }
+                let form = try? await ConsentForm.load()
+                guard self.generation == version else { return }
+                self.checkingConsent = false
+                guard let form else { self.scheduleRetry(); return }
+                self.pendingForm = form
+                self.advance()
             }
         }
     }

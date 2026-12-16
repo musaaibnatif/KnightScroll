@@ -578,6 +578,12 @@ public struct GameSession {
 
     private mutating func rewardKill(_ enemy: Fighter) {
         kills += 1
+        if plan?.practice == true {
+            // Retain the contact feedback without rolling Valor, healing
+            // or loot that belongs to a scored march.
+            events.append(.killed(id: enemy.id, x: enemy.x, y: enemy.y, valor: 0))
+            return
+        }
         let valor = random.roll(enemy.isElite ? 40...70 : 15...24)
         score += valor
         events.append(.killed(id: enemy.id, x: enemy.x, y: enemy.y, valor: valor))
