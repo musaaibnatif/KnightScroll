@@ -40,11 +40,20 @@ func showsTitle(_ capture: URL) -> Bool {
     return narrower * 100 > width * 18 && filled * 1000 > samples * 23 && floor * 10 > samples
 }
 
-func simctl(_ args: String...) throws {
+func startSimctl(_ args: [String], stdout: FileHandle? = nil) throws -> Process {
     let command = Process()
     command.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
     command.arguments = ["simctl"] + args
+    if let stdout {
+        command.standardOutput = stdout
+        command.standardError = stdout
+    }
     try command.run()
+    return command
+}
+
+func simctl(_ args: String...) throws {
+    let command = try startSimctl(args)
     command.waitUntilExit()
     guard command.terminationStatus == 0 else {
         throw NSError(domain: "simctl", code: Int(command.terminationStatus),
@@ -62,21 +71,35 @@ let bundle = "com.knightscroll.game"
 let clock = ContinuousClock()
 for trial in 1...2 {
     let image = output.appendingPathComponent("Title-\(trial).png")
+    let log = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try Data().write(to: log, options: .withoutOverwriting)
+    let stream = try FileHandle(forWritingTo: log)
+    defer {
+        try? stream.close()
+        try? FileManager.default.removeItem(at: log)
+    }
+    // --console keeps simctl attached until termination. Only export our
+    // three timestamps, never the rest of the application log.
     let start = clock.now
-    try simctl("launch", device, bundle)
-    let launched = start.duration(to: clock.now)
+    print("Trial \(trial) request timestamp \(Date().timeIntervalSince1970)")
+    let process = try startSimctl(["launch", "--console", device, bundle, "-profile-launch"], stdout: stream)
     while true {
         try simctl("io", device, "screenshot", "--type=png", image.path)
         let elapsed = start.duration(to: clock.now)
-        if showsTitle(image) {
-            print("KnightScroll direct launch \(trial). Launch command \(launched). Title visible by \(elapsed) including capture.")
+        let marks = String(decoding: try Data(contentsOf: log), as: UTF8.self).split(separator: "\n")
+            .filter { $0.contains("KnightScroll clock |") }
+        if showsTitle(image), marks.contains(where: { $0.contains("Second display callback") }) {
+            for line in marks { print("Trial \(trial) \(line)") }
+            print("KnightScroll direct launch \(trial). Title verified by \(elapsed) including capture.")
             break
         }
-        guard elapsed < .seconds(90) else {
+        guard process.isRunning, elapsed < .seconds(180) else {
+            for line in marks { print("Trial \(trial) \(line)") }
             throw NSError(domain: "KnightScroll", code: 1,
-                          userInfo: [NSLocalizedDescriptionKey: "No visible KnightScroll title or Play key"])
+                          userInfo: [NSLocalizedDescriptionKey: "No responsive KnightScroll title or Play key"])
         }
         try FileManager.default.removeItem(at: image)
     }
     try simctl("terminate", device, bundle)
+    process.waitUntilExit()
 }

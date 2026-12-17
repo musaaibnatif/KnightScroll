@@ -9,6 +9,12 @@ import UniformTypeIdentifiers
 struct KnightScrollApp: App {
     @StateObject private var game = GameCoordinator()
 
+    #if DEBUG
+    init() {
+        if CommandLine.arguments.contains("-profile-launch") { LaunchClock.begin() }
+    }
+    #endif
+
     var body: some Scene {
         WindowGroup {
             #if DEBUG
@@ -25,6 +31,43 @@ struct KnightScrollApp: App {
 }
 
 #if DEBUG
+/// Opt-in diagnostics only. Measure the app itself on a monotonic clock,
+/// independently of simulator boot, debugger attachment and screenshot tools.
+@MainActor
+private final class LaunchClock: NSObject {
+    private static var pending: LaunchClock?
+    private let start = ContinuousClock.now
+    private var refreshes = 0
+
+    static func begin() {
+        let clock = LaunchClock()
+        pending = clock
+        clock.mark("App init")
+    }
+
+    static func titleAppeared() {
+        guard let clock = pending else { return }
+        pending = nil
+        clock.mark("Title onAppear")
+        // The display link retains its target until the second callback.
+        let link = CADisplayLink(target: clock, selector: #selector(LaunchClock.refreshed(_:)))
+        link.add(to: .main, forMode: .common)
+    }
+
+    @objc private func refreshed(_ link: CADisplayLink) {
+        refreshes += 1
+        guard refreshes == 2 else { return }
+        link.invalidate()
+        mark("Second display callback")
+    }
+
+    private func mark(_ stage: String) {
+        let elapsed = start.duration(to: .now)
+        let message = "KnightScroll clock | \(stage) | \(elapsed) | \(Date().timeIntervalSince1970)\n"
+        try? FileHandle.standardOutput.write(contentsOf: Data(message.utf8))
+    }
+}
+
 /// Each pair has the same 148 × 104 viewport and fixed pose. No timeline or camera drift.
 @MainActor
 private struct AlignmentSheet: View {
@@ -164,7 +207,12 @@ private struct GameScreen: View {
         .tint(MarchStyle.bright)
         .preferredColorScheme(.dark)
         .statusBarHidden()
-        .onAppear { game.enableAdChoices() }
+        .onAppear {
+            #if DEBUG
+            if game.phase == .title { LaunchClock.titleAppeared() }
+            #endif
+            game.enableAdChoices()
+        }
         .onChange(of: scenePhase) { _, next in game.handle(next) }
     }
 

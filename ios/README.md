@@ -14,6 +14,8 @@ The game saves the kingdom, outfits, control preference and records locally. Del
 
 If you can open Settings, close it and play, the app has launched. Simulator can print messages about unavailable telephony services, launch measurements or cache files even after a successful run. A measurement timeout alone cannot diagnose a hang. KnightScroll reports problems reading a game file by name with the prefix `KnightScroll could not read GameAssets/`.
 
+To check the app’s own timing, select **Product → Scheme → Edit Scheme → Run → Arguments**. Add `-profile-launch` under **Arguments Passed On Launch** in a Debug build. Filter the console for `KnightScroll clock`. The three lines measure app initialization, title appearance and the second display callback from the start of the Swift app. They exclude simulator boot and do not measure time to the first visible pixel. Remove the flag when finished.
+
 If the title stays blank, stop the Xcode run and tap KnightScroll in the same simulator. If the delay occurs only under Xcode, compare a run with **Edit Scheme → Run → Info → Debug executable** unchecked. Turn it back on for normal debugging. If the delay occurs in both, capture a Launch trace in Instruments or pause the hung process in Xcode and inspect the main thread. Keep the save in place.
 
 ## First run
