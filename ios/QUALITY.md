@@ -46,6 +46,6 @@ Use an older supported iPhone, a ProMotion iPhone and an iPad. Record the device
 4. Confirm 120 FPS is hidden on a 60 Hz screen. Toggle Low Power Mode and confirm that the request returns to 60. iOS retains control of the actual refresh rate. Check that covered menus, paused scenes and route selections stop rendering the road.
 5. Play with Reduce Motion, larger type, VoiceOver and the silent switch. Verify the two-thumb layout, route labels, sounds and haptics independently. Ask a new player to rescue the crew, choose a route, catch stars, find their first reward and restart without coaching. Record where they hesitate.
 
-The launch test records wall time through XCTest and accessibility queries. Use a physical device and Instruments for time to first frame and main thread hangs.
+The current simulator job boots an iPhone and installs the game before starting the clock. `Tools/check_simulator_launch.swift` runs it twice via `simctl`, outside XCTest and the debugger. The first screenshot showing the title, Play key and floor gives an upper bound that includes capture overhead. The two PNGs are in the Launch artifact. An independent UI test records wall time through XCTest and accessibility queries, then opens Settings and returns. Use a physical device and Instruments for time to first frame and main thread hangs.
 
 Keep the ad and research fixtures confined to QA. The normal game launches without them. App Store distribution also needs signing, privacy and asset-license review on the final build.

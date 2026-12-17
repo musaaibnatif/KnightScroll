@@ -147,19 +147,28 @@ jobs:
           version, phone = max(phones, key=lambda pair: pair[0])
           print(phone["name"], version, file=sys.stderr)
           print(phone["udid"])')
-          xcodebuild test -project ios/KnightScroll.xcodeproj -scheme KnightScroll \
+          xcodebuild build-for-testing -project ios/KnightScroll.xcodeproj -scheme KnightScroll \
+            -destination "platform=iOS Simulator,id=$udid" -derivedDataPath DerivedData
+          app=DerivedData/Build/Products/Debug-iphonesimulator/KnightScroll.app
+          python3 ios/Tools/check_launch_bundle.py "$app"
+          MACOSX_DEPLOYMENT_TARGET=14.0 xcrun swiftc -O ios/Tools/check_simulator_launch.swift -o "$RUNNER_TEMP/check-title"
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl install "$udid" "$app"
+          "$RUNNER_TEMP/check-title" "$udid" LaunchScreens
+          xcodebuild test-without-building -project ios/KnightScroll.xcodeproj -scheme KnightScroll \
             -destination "platform=iOS Simulator,id=$udid" -derivedDataPath DerivedData \
             -parallel-testing-enabled NO -resultBundlePath Launch.xcresult \
             -only-testing:KnightScrollUITests/AppLaunchTests \
             -only-testing:KnightScrollUITests/KnightScrollUITests/testSimpleFirstRun \
             -only-testing:KnightScrollUITests/KnightScrollUITests/testRestoredTownArmoryPracticeAndCharter
-          python3 ios/Tools/check_launch_bundle.py DerivedData/Build/Products/Debug-iphonesimulator/KnightScroll.app
       - name: Upload launch results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: Launch
-          path: Launch.xcresult
+          path: |
+            Launch.xcresult
+            LaunchScreens
           if-no-files-found: ignore
 
   # Keep Google test inventory in a different app, bundle ID and simulator.
