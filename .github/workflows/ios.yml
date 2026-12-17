@@ -130,23 +130,56 @@ jobs:
             Greywatch*.xcresult
           if-no-files-found: ignore
 
-  # Check startup on a newer runtime as well as the three baseline devices.
+  # Xcode 27 ships on its own runner. The macos-26 image stops at iOS 26.
   launch:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: xcode-27
+            phone: iPhone 17
+            major: 27
+          - runner: macos-26
+            phone: iPhone 17 Pro
+            major: 26
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Launch, reopen Settings and play the first fight on a current simulator
+      - name: Select the latest installed SDK and matching simulator
+        id: phone
+        env:
+          MAJOR: ${{ matrix.major }}
+          PHONE: ${{ matrix.phone }}
         run: |
+          export DEVELOPER_DIR=$(python3 - <<'PY'
+          from pathlib import Path
+          import os, re
+          versions = {}
+          for path in Path("/Applications").glob("Xcode_*.app"):
+              version = re.fullmatch(r"Xcode_([0-9]+(?:\.[0-9]+)*)\.app", path.name)
+              if version and version[1].split(".")[0] == os.environ["MAJOR"]:
+                  versions[tuple(map(int, version[1].split(".")))] = path.resolve()
+          print((versions[max(versions)] if versions else Path("/Applications/Xcode.app")) / "Contents/Developer")
+          PY
+          )
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           xcodebuild -version
+          xcrun simctl list runtimes
           udid=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
+          import json, os, sys
           phones = [(tuple(map(int, key.split("iOS-")[1].split("-"))), d)
-                    for key, devices in json.load(sys.stdin)["devices"].items() if "iOS-" in key
-                    for d in devices if d["name"].startswith("iPhone")]
+                    for key, devices in json.load(sys.stdin)["devices"].items()
+                    if key.startswith("com.apple.CoreSimulator.SimRuntime.iOS-" + os.environ["MAJOR"] + "-")
+                    for d in devices if d["name"] == os.environ["PHONE"]]
           version, phone = max(phones, key=lambda pair: pair[0])
           print(phone["name"], version, file=sys.stderr)
           print(phone["udid"])')
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - name: Launch twice outside Xcode, reopen Settings and play the first fight
+        env:
+          udid: ${{ steps.phone.outputs.udid }}
+        run: |
           xcodebuild build-for-testing -project ios/KnightScroll.xcodeproj -scheme KnightScroll \
             -destination "platform=iOS Simulator,id=$udid" -derivedDataPath DerivedData
           app=DerivedData/Build/Products/Debug-iphonesimulator/KnightScroll.app
@@ -155,6 +188,9 @@ jobs:
           xcrun simctl bootstatus "$udid" -b
           xcrun simctl install "$udid" "$app"
           "$RUNNER_TEMP/check-title" "$udid" LaunchScreens
+          if [[ "${{ matrix.major }}" = 27 ]]; then
+            ditto -c -k --keepParent "$app" KnightScroll-iPhone17.zip
+          fi
           xcodebuild test-without-building -project ios/KnightScroll.xcodeproj -scheme KnightScroll \
             -destination "platform=iOS Simulator,id=$udid" -derivedDataPath DerivedData \
             -parallel-testing-enabled NO -resultBundlePath Launch.xcresult \
@@ -165,10 +201,11 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Launch
+          name: Launch-iOS-${{ matrix.major }}
           path: |
             Launch.xcresult
             LaunchScreens
+            KnightScroll-iPhone17.zip
           if-no-files-found: ignore
 
   # Keep Google test inventory in a different app, bundle ID and simulator.
