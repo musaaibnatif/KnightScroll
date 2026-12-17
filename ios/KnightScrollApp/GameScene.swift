@@ -2,7 +2,7 @@ import KnightScrollCore
 import SpriteKit
 import UIKit
 import AVFAudio
-import os.signpost
+import os
 
 /// Opt in from the Profile scheme. Signposts contain no player or save data.
 private let roadLog: OSLog = ProcessInfo.processInfo.arguments.contains("-profile-road")
@@ -112,6 +112,7 @@ final class GameScene: SKScene {
     private var demo: RunnerLesson? { guidance.demo }
 
     var crossingPost: CGPoint {
+        guard view != nil else { return .zero }
         let local = session.player.x.truncatingRemainder(dividingBy: RoadState.districtWidth)
         let post = local >= RoadState.secondPost ? RoadState.secondPost : RoadState.firstPost
         return convertPoint(toView: CGPoint(x: session.player.x - local + post, y: 0))
@@ -228,8 +229,12 @@ final class GameScene: SKScene {
         actors.removeAllChildren()
         effects.removeAllChildren()
         setPaused(false)
-        frameCamera(reset: true)
-        drawSession()
+        // On the first Play the host attaches this scene after the title
+        // changes. didMove performs the initial draw at the real screen size.
+        if view != nil {
+            frameCamera(reset: true)
+            drawSession()
+        }
         publishStatus()
         return grantedShield
     }
@@ -746,25 +751,22 @@ final class GameArt {
     init() {
         os_signpost(.begin, log: roadLog, name: "Load game art")
         defer { os_signpost(.end, log: roadLog, name: "Load game art") }
-        guard let directory = Bundle.main.resourceURL?.appendingPathComponent("GameAssets", isDirectory: true),
-              let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else {
+        guard let url = Bundle.main.url(forResource: "ActorFrames", withExtension: "json",
+                                        subdirectory: "GameAssets"),
+              let data = try? Data(contentsOf: url),
+              let original = try? ActorFrames(data: data) else {
+            os_log(.error, "KnightScroll could not read GameAssets/ActorFrames.json. Using fallback masks.")
             frames = .fallback
             return
         }
-        let manifestURL = directory.appendingPathComponent("ActorFrames.json")
-        let manifest = try? Data(contentsOf: manifestURL)
-        frames = manifest.flatMap { try? ActorFrames(data: $0) } ?? .fallback
-        for file in files where file.pathExtension == "png" {
-            let name = file.deletingPathExtension().lastPathComponent
-            guard let image = TownPixels.image(name, crop: nil) else { continue }
-            let texture = SKTexture(image: image)
-            texture.filteringMode = .nearest
-            textures[name] = texture
-        }
-        SKTexture.preload(Array(textures.values)) {}
+        frames = original
     }
 
-    func texture(named name: String) -> SKTexture? { textures[name] }
+    // Opening a run only needs a small subset of the artwork. Reuse the
+    // decoded title images and cache each other texture on first use.
+    func texture(named name: String) -> SKTexture? {
+        cachedTexture(name) { TownPixels.image(name, crop: nil) }
+    }
 
     // Cache subtextures. Every actor shares the original nearest-filtered source sheets.
     func cell(_ name: String, index: Int, count: Int) -> SKTexture? {
@@ -1132,7 +1134,10 @@ private final class MarchFeedback {
                                         "loot": 0.21, "watchfire": 0.22, "magic": 0.13]
         for (name, volume) in volumes {
             guard let url = Bundle.main.url(forResource: name, withExtension: "wav", subdirectory: "GameAssets"),
-                  let player = try? AVAudioPlayer(contentsOf: url) else { continue }
+                  let player = try? AVAudioPlayer(contentsOf: url) else {
+                os_log(.error, "KnightScroll could not read GameAssets/%{public}@.wav", name)
+                continue
+            }
             player.volume = volume
             player.prepareToPlay()
             samples[name] = player

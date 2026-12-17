@@ -1,6 +1,6 @@
 # Publishing KnightScroll with rewarded ads
 
-> These are legacy integration notes. Ordinary launches, including manual mode, skip ad initialization and offers. The Debug launch argument `-ui-test-classic` enables Google test inventory for QA. Adding IDs alone will not turn on ads in the current release.
+> These historical notes describe the previous ad integration. The player app has no ad SDK. The [separate simulator project](AdQA/README.md) retains the Google sample for development. The release configuration described below would require a new integration and review.
 
 KnightScroll offers a revive with 50 Vitality after defeat and, when enabled, a new run with a 10-second Shield from the title screen. Both use the same AdMob **Rewarded** unit. The player chooses whether to watch. The game grants the advertised benefit after Google signals that the reward was earned. Ordinary Play and Retry work offline. The project includes the SDK integration. The publisher supplies the live account, IDs, consent messages, support channel and App Store disclosures. [Google rewarded ad policy](https://support.google.com/admob/answer/7313578)
 

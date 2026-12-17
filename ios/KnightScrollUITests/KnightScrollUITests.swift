@@ -1,6 +1,39 @@
 import XCTest
 import UIKit
 
+/// Launch the same executable and saved preferences as Run in Xcode. A UI
+/// interaction guards against a rendered title whose main thread is blocked.
+final class AppLaunchTests: XCTestCase {
+    func testNormalTitleAcceptsInputAfterLaunchAndRelaunch() throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = XCUIApplication()
+        for attempt in 1...2 {
+            let start = Date()
+            app.launch()
+            let action = app.buttons.matching(
+                NSPredicate(format: "identifier == 'play' OR identifier == 'start-run'")
+            ).firstMatch
+            XCTAssertTrue(action.waitForExistence(timeout: 6))
+            XCTAssertTrue(action.isHittable)
+            let elapsed = Date().timeIntervalSince(start)
+            print("KnightScroll launch \(attempt) to hittable title including XCTest overhead \(elapsed) s")
+            let settings = app.buttons.matching(
+                NSPredicate(format: "identifier == 'settings' OR label == 'Settings'")
+            ).firstMatch
+            settings.tap()
+            let done = app.buttons.matching(
+                NSPredicate(format: "identifier == 'settings-done' OR label == 'Done'")
+            ).firstMatch
+            XCTAssertTrue(done.waitForExistence(timeout: 4))
+            done.tap()
+            XCTAssertTrue(action.waitForExistence(timeout: 4))
+            XCTAssertFalse(app.buttons["reward-supplies"].exists)
+            app.terminate()
+        }
+    }
+}
+
 final class KnightScrollUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -679,32 +712,5 @@ final class KnightScrollUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Local playtest"].exists || app.buttons["Join playtest"].exists || app.buttons["Export playtest report"].exists)
         app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["start-run"].exists)
-    }
-}
-
-/// A separate network check using Google's dedicated iOS test inventory.
-/// The deterministic reward tests above cover outcomes independently of fill.
-final class GoogleDemoSmokeTests: XCTestCase {
-    func testLoadAndPresentGooglesSampleRewardedAd() throws {
-        XCUIDevice.shared.orientation = .landscapeLeft
-        let app = XCUIApplication()
-        app.launchArguments = ["-ui-test-classic"]
-        app.launch()
-        XCTAssertTrue(app.buttons["start-run"].waitForExistence(timeout: 6))
-        let offer = app.buttons["reward-supplies"]
-        guard offer.waitForExistence(timeout: 40) else {
-            throw XCTSkip("Google test inventory or consent clearance unavailable on this runner.")
-        }
-        offer.tap()
-        // The game starts only after dismissal and reward. During presentation,
-        // the native ad controller covers the title and hosts the Google creative.
-        let creative = app.webViews.firstMatch
-        XCTAssertTrue(creative.waitForExistence(timeout: 12), app.debugDescription)
-        XCTAssertFalse(app.buttons["start-run"].isHittable)
-        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        image.name = "Google sample rewarded ad"
-        image.lifetime = .keepAlways
-        add(image)
-        app.terminate()
     }
 }

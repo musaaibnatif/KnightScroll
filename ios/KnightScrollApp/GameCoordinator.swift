@@ -82,19 +82,19 @@ final class GameCoordinator: ObservableObject {
     @Published var soundEnabled: Bool {
         didSet {
             defaults.set(!soundEnabled, forKey: "march.soundDisabled")
-            scene.soundEnabled = soundEnabled
+            loadedScene?.soundEnabled = soundEnabled
         }
     }
     @Published var hapticsEnabled: Bool {
         didSet {
             defaults.set(!hapticsEnabled, forKey: "march.hapticsDisabled")
-            scene.hapticsEnabled = hapticsEnabled
+            loadedScene?.hapticsEnabled = hapticsEnabled
         }
     }
     @Published var showEffects: Bool {
         didSet {
             defaults.set(!showEffects, forKey: "march.effectsDisabled")
-            scene.showEffects = showEffects
+            loadedScene?.showEffects = showEffects
         }
     }
     private let research: KingdomStudy
@@ -175,7 +175,27 @@ final class GameCoordinator: ObservableObject {
         return url
     }
 
-    let scene = GameScene(size: CGSize(width: 1000, height: 560))
+    // The title, Settings and Town are SwiftUI screens. Only an actual
+    // march or practice session should create the SpriteKit world.
+    private(set) var loadedScene: GameScene?
+
+    var scene: GameScene {
+        if let loadedScene { return loadedScene }
+        let scene = GameScene(size: CGSize(width: 1000, height: 560))
+        scene.scaleMode = .resizeFill
+        #if DEBUG
+        scene.onRepeatSwing = { [weak self] in self?.objectWillChange.send() }
+        #endif
+        scene.onUpdate = { [weak self] status in self?.receive(status) }
+        scene.onEvent = { [weak self] event in self?.receive(event) }
+        scene.showEffects = showEffects
+        scene.soundEnabled = soundEnabled
+        scene.hapticsEnabled = hapticsEnabled
+        scene.onProgress = { [weak self] events in self?.receiveProgress(events) }
+        loadedScene = scene
+        return scene
+    }
+
     private let recorder: PlaytestRecorder
     private let defaults: UserDefaults
     private var runSeed: UInt64 = 0
@@ -266,16 +286,6 @@ final class GameCoordinator: ObservableObject {
             self.adMetrics.record(.impression, placement: ad.placement, attemptID: ad.id)
         }
         adChanges = ads.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
-        scene.scaleMode = .resizeFill
-        #if DEBUG
-        scene.onRepeatSwing = { [weak self] in self?.objectWillChange.send() }
-        #endif
-        scene.onUpdate = { [weak self] status in self?.receive(status) }
-        scene.onEvent = { [weak self] event in self?.receive(event) }
-        scene.showEffects = showEffects
-        scene.soundEnabled = soundEnabled
-        scene.hapticsEnabled = hapticsEnabled
-        scene.onProgress = { [weak self] events in self?.receiveProgress(events) }
         research.setMenuVisible(true)
         completeAutomaticRepair()
     }
@@ -330,8 +340,8 @@ final class GameCoordinator: ObservableObject {
         recorder.beginRun(isRetry: immediateReplay)
         research.beginRun()
         if adsEnabled { adMetrics.beginRun() }
-        phase = .playing
         scene.dress(kingdom)
+        phase = .playing
         let shieldApplied = scene.start(seed: runSeed, order: recorder.usesVariedOrder ? .varied : .fixed,
                                         withShield: withShield, plan: plan, previousBest: previousBestMeters)
         #if DEBUG
@@ -396,7 +406,7 @@ final class GameCoordinator: ObservableObject {
             research.endRun(meters: run.meters, defeated: false)
         }
         fire = nil
-        scene.setPaused(true)
+        loadedScene?.setPaused(true)
         phase = .title
         research.setMenuVisible(true)
         completeAutomaticRepair()
@@ -667,20 +677,20 @@ extension GameCoordinator {
     func equip(_ cosmetic: Cosmetic) {
         guard phase == .town, kingdom.equip(cosmetic) else { return }
         kingdom.save(to: defaults)
-        scene.dress(kingdom)
+        loadedScene?.dress(kingdom)
     }
 
     func unequip(_ slot: CosmeticSlot) {
         guard phase == .town, kingdom.unequip(slot) else { return }
         kingdom.save(to: defaults)
-        scene.dress(kingdom)
+        loadedScene?.dress(kingdom)
     }
 
     func wearSet(_ theme: CosmeticTheme) {
         var updated = kingdom
         guard phase == .town, updated.wearSet(theme), updated.save(to: defaults) else { return }
         kingdom = updated
-        scene.dress(kingdom)
+        loadedScene?.dress(kingdom)
     }
 
     func openSeal(choice: Cosmetic?, wear: Bool = false) -> Cosmetic? {
@@ -691,7 +701,7 @@ extension GameCoordinator {
         if wear { updated.equip(item) }
         guard updated.save(to: defaults) else { return nil }
         kingdom = updated
-        if wear { scene.dress(kingdom) }
+        if wear { loadedScene?.dress(kingdom) }
         research.recordSeal()
         return item
     }

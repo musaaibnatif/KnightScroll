@@ -1,6 +1,7 @@
 import KnightScrollCore
 import SwiftUI
 import UIKit
+import os.log
 
 /// Standalone arc images are item icons. Active swings use the knight's own frames.
 /// Mantles and steps are horizontal strips shared by both renderers.
@@ -121,7 +122,10 @@ enum TownPixels {
             result = UIImage(cgImage: tile)
         } else {
             guard let path = Bundle.main.path(forResource: name, ofType: "png", inDirectory: "GameAssets"),
-                  let source = UIImage(contentsOfFile: path) else { return nil }
+                  let source = UIImage(contentsOfFile: path) else {
+                os_log(.error, "KnightScroll could not read GameAssets/%{public}@.png", name)
+                return nil
+            }
             result = source
         }
         cache.setObject(result, forKey: key)

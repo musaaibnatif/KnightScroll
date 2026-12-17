@@ -6,6 +6,7 @@ The app uses SpriteKit for the road, SwiftUI for Town and a UIKit view for simul
 
 | Area | What to look for | Where to check |
 | --- | --- | --- |
+| Startup | First launch and relaunch accept taps on Settings and return to the title without test flags. The regular Debug and Release binaries must contain no Google ad SDK or legacy telephony and orientation references. | `AppLaunchTests` and `python3 ios/Tools/check_launch_bundle.py path/to/KnightScroll.app` |
 | Art and sound | All 109 original actor frames and seven strips match the source and masks. Check every PNG, catalog icon, font registration and seven sound cues. Compare the packaged resources byte for byte. | `generate_actor_assets.py --check`, `check_game_assets.py --simulator-zip` |
 | Appearance | Active color stays on the original blade sweep. Preview and gameplay share the pivot, direction, layer order and timing. Held frames cannot repeat landing marks. | `SweepMaskTests`, `KnightAppearanceTests`, `KnightEffectEventsTests`, the alignment capture in `testSimpleSealChoices` |
 | Home and results | The knight's boots meet the platform and the pose stays centered. The floor reaches both sides and the bottom on the title, restored home and results screens. The return screen keeps original earnings after shopping. | Stage pixel checks in `testSimpleFirstRun`, `testSimpleSealChoices` and `testSimpleResultsAndBuilding`, plus `MarchReceiptTests` |
@@ -44,5 +45,7 @@ Use an older supported iPhone, a ProMotion iPhone and an iPad. Record the device
 3. Compare actor placement on both landscape sides. Check the camera at the start and while retreating. Inspect the sail, bridge, fireball and the knight's feet during camera changes. Verify no stale highlights or missing inputs after a pause, screen lock or Control Center interruption.
 4. Confirm 120 FPS is hidden on a 60 Hz screen. Toggle Low Power Mode and confirm that the request returns to 60. iOS retains control of the actual refresh rate. Check that covered menus, paused scenes and route selections stop rendering the road.
 5. Play with Reduce Motion, larger type, VoiceOver and the silent switch. Verify the two-thumb layout, route labels, sounds and haptics independently. Ask a new player to rescue the crew, choose a route, catch stars, find their first reward and restart without coaching. Record where they hesitate.
+
+The launch test records wall time through XCTest and accessibility queries. Use a physical device and Instruments for time to first frame and main thread hangs.
 
 Keep the ad and research fixtures confined to QA. The normal game launches without them. App Store distribution also needs signing, privacy and asset-license review on the final build.

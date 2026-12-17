@@ -63,26 +63,20 @@ jobs:
           done
           cmp "ios/KnightScrollApp/GameAssets/Broken Console Bold.ttf" "$app/GameAssets/Broken Console Bold.ttf"
           test "$(plutil -extract UIAppFonts.0 raw -o - "$app/Info.plist")" = "GameAssets/Broken Console Bold.ttf"
+          python3 ios/Tools/check_launch_bundle.py "$app"
           ditto -c -k --keepParent "$app" KnightScroll-Simulator.zip
       - name: Run iOS smoke tests
         run: |
           xcodebuild test-without-building -project ios/KnightScroll.xcodeproj -scheme KnightScroll \
             -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}' \
             -derivedDataPath DerivedData -parallel-testing-enabled NO \
-            -skip-testing:KnightScrollUITests/GoogleDemoSmokeTests \
             -resultBundlePath KnightScrollTests.xcresult
-      - name: Verify Google sample rewarded ad on the simulator
-        run: |
-          xcodebuild test-without-building -project ios/KnightScroll.xcodeproj -scheme KnightScroll \
-            -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}' \
-            -derivedDataPath DerivedData -parallel-testing-enabled NO \
-            -only-testing:KnightScrollUITests/GoogleDemoSmokeTests \
-            -resultBundlePath GoogleDemo.xcresult
       - name: Build the Release app for iOS devices
         run: |
           xcodebuild -quiet build -project ios/KnightScroll.xcodeproj -scheme KnightScroll \
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO
+          python3 ios/Tools/check_launch_bundle.py DerivedData/Build/Products/Release-iphoneos/KnightScroll.app
       - name: Check the Greywatch journey on another iPhone and an iPad
         run: |
           sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
@@ -107,6 +101,7 @@ jobs:
             xcodebuild test-without-building -project ios/KnightScroll.xcodeproj -scheme KnightScroll \
               -destination "platform=iOS Simulator,id=$udid" \
               -derivedDataPath DerivedData -parallel-testing-enabled NO \
+              -only-testing:KnightScrollUITests/AppLaunchTests \
               -only-testing:KnightScrollUITests/KnightScrollUITests/testSimpleFirstRun \
               -only-testing:KnightScrollUITests/KnightScrollUITests/testJumpTrailAwardsAndTownProgress \
               -only-testing:KnightScrollUITests/KnightScrollUITests/testSimpleResultsAndBuilding \
@@ -132,6 +127,61 @@ jobs:
           name: KnightScrollTests
           path: |
             KnightScrollTests.xcresult
-            GoogleDemo.xcresult
             Greywatch*.xcresult
+          if-no-files-found: ignore
+
+  # Check startup on a newer runtime as well as the three baseline devices.
+  launch:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Launch, reopen Settings and play the first fight on a current simulator
+        run: |
+          xcodebuild -version
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          phones = [(tuple(map(int, key.split("iOS-")[1].split("-"))), d)
+                    for key, devices in json.load(sys.stdin)["devices"].items() if "iOS-" in key
+                    for d in devices if d["name"].startswith("iPhone")]
+          version, phone = max(phones, key=lambda pair: pair[0])
+          print(phone["name"], version, file=sys.stderr)
+          print(phone["udid"])')
+          xcodebuild test -project ios/KnightScroll.xcodeproj -scheme KnightScroll \
+            -destination "platform=iOS Simulator,id=$udid" -derivedDataPath DerivedData \
+            -parallel-testing-enabled NO -resultBundlePath Launch.xcresult \
+            -only-testing:KnightScrollUITests/AppLaunchTests \
+            -only-testing:KnightScrollUITests/KnightScrollUITests/testSimpleFirstRun
+          python3 ios/Tools/check_launch_bundle.py DerivedData/Build/Products/Debug-iphonesimulator/KnightScroll.app
+      - name: Upload launch results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Launch
+          path: Launch.xcresult
+          if-no-files-found: ignore
+
+  # Keep Google test inventory in a different app, bundle ID and simulator.
+  ad-qa:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify Google sample rewarded ad in the isolated simulator app
+        run: |
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          runtime = "com.apple.CoreSimulator.SimRuntime.iOS-" + sys.argv[1].replace(".", "-")
+          phones = json.load(sys.stdin)["devices"][runtime]
+          print(next(d["udid"] for d in phones if d["name"].startswith("iPhone")))' "$sdk")
+          xcodebuild test -project ios/AdQA/KnightScrollAdQA.xcodeproj -scheme KnightScrollAdQA \
+            -destination "platform=iOS Simulator,id=$udid" -derivedDataPath DerivedData \
+            -parallel-testing-enabled NO -resultBundlePath GoogleDemo.xcresult
+      - name: Upload sample ad results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GoogleDemo
+          path: GoogleDemo.xcresult
           if-no-files-found: ignore

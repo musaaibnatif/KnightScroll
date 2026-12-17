@@ -136,7 +136,8 @@ private struct GameScreen: View {
     var body: some View {
         ZStack {
             MarchStyle.void.ignoresSafeArea()
-            GameCanvas(game: game, active: scenePhase == .active && game.phase == .playing
+            GameCanvas(game: game, scene: game.loadedScene,
+                       active: scenePhase == .active && game.phase == .playing
                        && game.run.crossings.isEmpty && !game.adBusy, highRefresh: game.highRefreshEnabled)
                 .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
             if game.phase == .title && (showSettings || !game.simpleControls) {
@@ -428,28 +429,29 @@ private struct GameScreen: View {
 @MainActor
 private struct GameCanvas: UIViewRepresentable {
     let game: GameCoordinator
+    let scene: GameScene?
     let active: Bool
     let highRefresh: Bool
 
-    func makeUIView(context: Context) -> RoadView {
-        let view = RoadView(frame: .zero)
+    func makeUIView(context: Context) -> RoadHost {
+        let view = RoadHost(frame: .zero)
         view.game = game
         view.backgroundColor = UIColor(MarchStyle.void)
         view.isUserInteractionEnabled = false
-        view.presentScene(game.scene)
         return view
     }
 
-    func updateUIView(_ view: RoadView, context: Context) {
-        view.configure(active: active, highRefresh: highRefresh)
+    func updateUIView(_ view: RoadHost, context: Context) {
+        view.configure(scene: scene, active: active, highRefresh: highRefresh)
     }
 }
 
-/// The road stays mounted behind overlays so pause can keep the final frame.
-/// A frozen road needs neither scene updates nor a running display loop.
+/// A plain view can read the actual display for Settings without starting
+/// SpriteKit or creating a Metal surface. Keep the first SKView for retries.
 @MainActor
-private final class RoadView: SKView {
+private final class RoadHost: UIView {
     weak var game: GameCoordinator?
+    private var renderer: SKView?
     private var highRefresh = false
     private var active = false
 
@@ -458,8 +460,8 @@ private final class RoadView: SKView {
         let center = NotificationCenter.default
         center.removeObserver(self, name: .NSProcessInfoPowerStateDidChange, object: nil)
         center.removeObserver(self, name: ProcessInfo.thermalStateDidChangeNotification, object: nil)
-        guard window != nil else { isPaused = true; return }
-        isPaused = !active
+        guard window != nil else { renderer?.isPaused = true; return }
+        renderer?.isPaused = !active
         center.addObserver(self, selector: #selector(budgetChanged), name: .NSProcessInfoPowerStateDidChange, object: nil)
         center.addObserver(self, selector: #selector(budgetChanged), name: ProcessInfo.thermalStateDidChangeNotification, object: nil)
         budgetChanged()
@@ -474,23 +476,36 @@ private final class RoadView: SKView {
         }
     }
 
-    func configure(active: Bool, highRefresh: Bool) {
+    func configure(scene: GameScene?, active: Bool, highRefresh: Bool) {
         let changed = self.highRefresh != highRefresh || self.active != active
         self.highRefresh = highRefresh
         self.active = active
+        guard let scene else { return }
         let shouldPause = !active || window == nil
-        guard changed || isPaused != shouldPause else { return }
-        isPaused = shouldPause
+        if let renderer {
+            guard changed || renderer.isPaused != shouldPause else { return }
+            renderer.isPaused = shouldPause
+        } else {
+            let view = SKView(frame: bounds)
+            view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            view.backgroundColor = backgroundColor
+            view.isUserInteractionEnabled = false
+            renderer = view
+            addSubview(view)
+            view.presentScene(scene)
+            view.isPaused = shouldPause
+        }
         applyRate()
     }
 
     private func applyRate() {
+        guard let renderer else { return }
         let system = ProcessInfo.processInfo
-        let rate = DisplayRate.requested(highRefresh: highRefresh && !isPaused,
+        let rate = DisplayRate.requested(highRefresh: highRefresh && !renderer.isPaused,
                                          maximum: window?.screen.maximumFramesPerSecond ?? 60,
                                          lowPower: system.isLowPowerModeEnabled,
                                          thermalPressure: system.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue)
-        if preferredFramesPerSecond != rate { preferredFramesPerSecond = rate }
+        if renderer.preferredFramesPerSecond != rate { renderer.preferredFramesPerSecond = rate }
     }
 }
 

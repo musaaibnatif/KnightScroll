@@ -1,6 +1,6 @@
 # Rewarded ads in Endless March
 
-> These are legacy integration notes. Ordinary launches, including manual mode, skip ad initialization and offers. The Debug launch argument `-ui-test-classic` enables Google test inventory for QA. Adding IDs alone will not turn on ads in the current release.
+> These historical notes describe the previous ad integration. The player app has no ad SDK. The [separate simulator project](AdQA/README.md) retains the Google sample for development. The release configuration described below would require a new integration and review.
 
 The first placement gives a defeated knight one more chance in the same run. The second offers a new run with a 10-second Shield from the title screen. The revive lets the player finish a fight. The Shield lets the player choose a protected start. The Shield can generate additional views, but it can also prevent deaths that would have led to revive offers, or delay players who came to start a run. Measure the change in **total earned rewarded views per player**, alongside how many people return and enjoy playing.
 

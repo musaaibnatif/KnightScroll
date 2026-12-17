@@ -4,11 +4,17 @@ Run through the moonlit kingdom, rescue its builders and change the road between
 
 ## Run on a Mac
 
-1. Open `ios/KnightScroll.xcodeproj` in Xcode 16 or newer. Let Xcode resolve the packages on first launch.
+1. Open `ios/KnightScroll.xcodeproj` in Xcode 16 or newer. The game uses the local Swift package in this folder and needs no ad SDK or publisher account.
 2. Select **KnightScroll** and an iPhone or iPad simulator running iOS 17 or later. Press **⌘R**.
 3. For your own iPhone, select it as the destination and choose a team in **Signing & Capabilities**. Use a bundle ID registered to your team if needed.
 
 The game saves the kingdom, outfits, control preference and records locally. Deleting the app or erasing a simulator may remove these saves.
+
+## Checking a launch in Xcode
+
+If you can open Settings, close it and play, the app has launched. Simulator can print messages about unavailable telephony services, launch measurements or cache files even after a successful run. A measurement timeout alone cannot diagnose a hang. KnightScroll reports problems reading a game file by name with the prefix `KnightScroll could not read GameAssets/`.
+
+If the title stays blank, stop the Xcode run and tap KnightScroll in the same simulator. If the delay occurs only under Xcode, compare a run with **Edit Scheme → Run → Info → Debug executable** unchecked. Turn it back on for normal debugging. If the delay occurs in both, capture a Launch trace in Instruments or pause the hung process in Xcode and inspect the main thread. Keep the save in place.
 
 ## First run
 
@@ -82,4 +88,4 @@ python3 ios/Tools/check_game_assets.py
 
 The asset checks use Pillow and fontTools. To verify a built package, pass `--simulator-zip path/to/KnightScroll-Simulator.zip` to the last command. Xcode’s **Product → Test** runs iOS interaction tests. GitHub Actions checks the controls, town, crossings and rewards on multiple screen sizes, builds an unsigned Release device target and packages the simulator app. See [Quality checks](QUALITY.md) for the remaining hardware and playtest checks. A simulator build cannot be installed on a physical iPhone.
 
-Normal launches exclude ad offers, ad SDK startup and new study enrollment, even in manual mode. The legacy SDK packages remain linked for QA. The debug-only `-ui-test-classic` launch argument enables the legacy test harness. Existing enrollees can leave through Settings. See the [test documentation](PLAYTEST.md) and [asset credits](GREYWATCH_ASSETS.md). Review third-party dependencies, privacy disclosures, parental controls and the age rating before offering this build in Apple’s Kids Category.
+Normal launches exclude ad offers, ad SDK startup and new study enrollment, even in manual mode. The regular app has no Google SDK dependency. The optional [ad test project](AdQA/README.md) uses a separate bundle ID and simulator-only scheme. The debug-only `-ui-test-classic` argument in the regular app still supports local UI fixtures. Existing enrollees can leave through Settings. See the [test documentation](PLAYTEST.md) and [asset credits](GREYWATCH_ASSETS.md). Review third-party dependencies, privacy disclosures, parental controls and the age rating before offering this build in Apple’s Kids Category.
