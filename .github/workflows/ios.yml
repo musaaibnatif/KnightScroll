@@ -151,7 +151,8 @@ jobs:
             -destination "platform=iOS Simulator,id=$udid" -derivedDataPath DerivedData \
             -parallel-testing-enabled NO -resultBundlePath Launch.xcresult \
             -only-testing:KnightScrollUITests/AppLaunchTests \
-            -only-testing:KnightScrollUITests/KnightScrollUITests/testSimpleFirstRun
+            -only-testing:KnightScrollUITests/KnightScrollUITests/testSimpleFirstRun \
+            -only-testing:KnightScrollUITests/KnightScrollUITests/testRestoredTownArmoryPracticeAndCharter
           python3 ios/Tools/check_launch_bundle.py DerivedData/Build/Products/Debug-iphonesimulator/KnightScroll.app
       - name: Upload launch results
         if: always()

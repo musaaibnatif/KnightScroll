@@ -243,34 +243,40 @@ private struct TownLedger: View {
                     Text(district.title).foregroundStyle(MarchStyle.gilt)
                         .frame(width: 94, alignment: .leading)
                     ForEach(Charter.allCases, id: \.self) { order in
-                        let banner = Banner(district: district, charter: order)
-                        let earned = realm.banners.contains(banner)
-                        let open = realm.availableDistricts.contains(district)
-                        let best = realm.bestDistance(for: banner)
-                        Button {
-                            game.selectedDistrict = district
-                            game.selectedCharter = order
-                            visit(.route)
-                        } label: {
-                            HStack(spacing: 6) {
-                                CharterBanner(banner: banner, muted: !earned)
-                                VStack(spacing: 3) {
-                                    Text(order.title)
-                                    Text(open ? "Best \(best) m" : "Locked").gateNote()
-                                }
-                            }
-                            .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(GateKey(lit: earned))
-                        .disabled(!open)
-                        .accessibilityLabel(district.title + ", " + order.title)
-                        .accessibilityValue((earned ? "Banner won" : "Unclaimed") + ", best \(best) meters")
-                        .accessibilityIdentifier("banner-" + district.rawValue + "-" + order.rawValue)
+                        bannerButton(Banner(district: district, charter: order))
                     }
                 }
             }
         }
         .gatePlate()
+    }
+
+    private func bannerButton(_ banner: Banner) -> some View {
+        let earned = realm.banners.contains(banner)
+        let open = realm.availableDistricts.contains(banner.district)
+        let best = realm.bestDistance(for: banner)
+        let status = earned ? "Banner won" : "Unclaimed"
+        let value: String = "\(status), best \(best) meters"
+        let note: String = open ? "Best \(best) m" : "Locked"
+        return Button {
+            game.selectedDistrict = banner.district
+            game.selectedCharter = banner.charter
+            visit(.route)
+        } label: {
+            HStack(spacing: 6) {
+                CharterBanner(banner: banner, muted: !earned)
+                VStack(spacing: 3) {
+                    Text(banner.charter.title)
+                    Text(note).gateNote()
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(GateKey(lit: earned))
+        .disabled(!open)
+        .accessibilityLabel(banner.district.title + ", " + banner.charter.title)
+        .accessibilityValue(value)
+        .accessibilityIdentifier("banner-\(banner.district.rawValue)-\(banner.charter.rawValue)")
     }
 
     private var requirement: String? {
@@ -619,8 +625,9 @@ struct WatchfireView: View {
                                     .font(MarchStyle.font(20, relativeTo: .title2))
                                     .foregroundStyle(MarchStyle.bright)
                                     .accessibilityAddTraits(.isHeader)
-                                Text(offer.district.title + (offer.index.isMultiple(of: 3) ? " secured" : "") + "  /  \(game.run.health) Vitality")
-                                    .gateNote()
+                                let suffix = offer.index.isMultiple(of: 3) ? " secured" : ""
+                                let status: String = "\(offer.district.title)\(suffix)  /  \(game.run.health) Vitality"
+                                Text(status).gateNote()
                             }
                             .multilineTextAlignment(.leading)
                             Spacer(minLength: 0)
